@@ -1,8 +1,12 @@
 package com.example.menu2
 
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.Shader
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
@@ -11,6 +15,27 @@ import kotlin.random.Random
 internal class VillageAtmosphere {
     private val paint = Paint().apply { isAntiAlias = false }
     private val shape = Path()
+    private val blit = Paint()
+    private val skyBase = Bitmap.createBitmap(180,112,Bitmap.Config.ARGB_8888)
+    private val farBase = Bitmap.createBitmap(180,126,Bitmap.Config.ARGB_8888)
+    private val nearBase = Bitmap.createBitmap(180,126,Bitmap.Config.ARGB_8888)
+    private val skyCanvas = Canvas(skyBase)
+    private val farCanvas = Canvas(farBase)
+    private val nearCanvas = Canvas(nearBase)
+    private var skyDusk = -1f
+    private var skyNight = -1f
+    private var mountainDusk = -1f
+    private var mountainNight = -1f
+    private val auroraPaint = Paint()
+    private val morningGlow = RadialGradient(142f,35f,74f,
+        intArrayOf(0x4afad398,0x22f7dcb9,0x00f4dec3),
+        floatArrayOf(0f,.42f,1f),Shader.TileMode.CLAMP)
+    private val duskGlow = RadialGradient(45f,49f,80f,
+        intArrayOf(0x72ffc780,0x39fbb089,0x00f5a598),
+        floatArrayOf(0f,.40f,1f),Shader.TileMode.CLAMP)
+    private val moonMist = RadialGradient(139f,25f,72f,
+        intArrayOf(0x388f9dc6,0x206595c4,0x006595c4),
+        floatArrayOf(0f,.43f,1f),Shader.TileMode.CLAMP)
     private data class Mark(val x: Int, val y: Int, val tone: Int, val size: Int)
     private val seed = Random(42031)
     private val meadow = List(190) {
@@ -68,6 +93,11 @@ internal class VillageAtmosphere {
         102,63, 110,57, 116,52, 123,56, 129,62, 140,63, 149,68, 158,65, 167,71, 180,74,
         180,125, 0,125
     )
+    // Sample the same silhouettes that cover the sky, using pixel centers.
+    private val skyline = FloatArray(180) { column ->
+        val x=column+.5f
+        minOf(edgeY(altRidge,x),edgeY(ridge,x),edgeY(foothills,x),edgeY(worldHills,x))
+    }
     private val fog = arrayOf(
         intArrayOf(0,92,19,20), intArrayOf(12,91,15,17), intArrayOf(35,92,21,27),
         intArrayOf(47,91,11,16), intArrayOf(92,91,34,13), intArrayOf(104,90,16,25),
@@ -94,12 +124,47 @@ internal class VillageAtmosphere {
         intArrayOf(12,209), intArrayOf(17,220), intArrayOf(7,198), intArrayOf(151,195),
         intArrayOf(159,213), intArrayOf(176,207), intArrayOf(166,173), intArrayOf(172,219)
     )
+    private val mossBanks = arrayOf(
+        face(1,0,170, 8,170, 11,173, 19,172, 24,176, 28,182, 18,186, 12,182, 4,184, 0,181),
+        face(2,0,168, 7,169, 13,175, 21,173, 25,176, 19,178, 15,178, 12,176, 7,175, 4,177, 0,177),
+        face(1,0,202, 8,199, 13,202, 20,201, 28,208, 35,211, 31,216, 24,218, 11,215, 0,221),
+        face(2,0,202, 8,199, 13,202, 19,202, 25,207, 32,210, 23,209, 18,207, 12,206, 7,207, 0,209),
+        face(1,180,177, 172,173, 157,175, 153,180, 147,183, 152,189, 159,186, 174,190, 180,185),
+        face(2,180,176, 173,173, 159,174, 153,178, 150,183, 157,179, 163,181, 169,177, 176,180, 180,180),
+        face(1,180,203, 174,201, 170,204, 163,203, 158,207, 149,206, 144,212, 154,214, 165,212, 173,218, 180,218),
+        face(2,180,203, 175,201, 172,203, 167,204, 161,203, 157,207, 147,209, 152,210, 159,209, 165,206, 169,207, 175,206, 180,209)
+    )
+    private val ferns = arrayOf(
+        intArrayOf(6,201,1),intArrayOf(33,217,-1),intArrayOf(13,222,-1),
+        intArrayOf(171,221,1),intArrayOf(146,216,-1),intArrayOf(170,185,1),
+        intArrayOf(16,155,1),intArrayOf(157,157,-1)
+    )
+    private val dapple = arrayOf(
+        intArrayOf(6,170,9),intArrayOf(15,174,5),intArrayOf(13,188,8),
+        intArrayOf(25,203,9),intArrayOf(8,212,11),intArrayOf(161,191,9),
+        intArrayOf(172,196,6),intArrayOf(158,205,8),intArrayOf(167,213,11)
+    )
     private val highClouds = arrayOf(
         intArrayOf(10,20,9,2), intArrayOf(13,19,12,1), intArrayOf(19,18,17,1), intArrayOf(24,17,11,1),
         intArrayOf(68,36,19,2), intArrayOf(75,34,18,2), intArrayOf(83,32,18,2), intArrayOf(89,31,24,1),
         intArrayOf(124,53,13,1), intArrayOf(132,51,18,2), intArrayOf(142,50,17,2), intArrayOf(149,49,20,1)
     )
     private val treeLine = List(108) { i -> Mark(i * 2 - 15, seed.nextInt(108,116), seed.nextInt(3), seed.nextInt(3,9)) }
+
+    private fun edgeY(ridge: IntArray, x: Float): Float {
+        for(i in 2 until ridge.size step 2) {
+            val right=ridge[i]
+            if(x<right) {
+                val left=ridge[i-2]
+                val y=ridge[i-1]
+                return y+(ridge[i+1]-y)*(x-left)/(right-left)
+            }
+        }
+        return 0f
+    }
+
+    fun isOpenSky(x: Float,y: Float): Boolean =
+        x>=0f && x<180f && y>=0f && y<skyline[x.toInt()]
 
     private fun mix(a: Int, b: Int, f: Float): Int {
         val s = f.coerceIn(0f,1f)
@@ -126,8 +191,30 @@ internal class VillageAtmosphere {
         c.drawPath(shape,paint)
     }
     fun top(d: Float,n: Float) = tone(skyRows[0][0],skyRows[1][0],skyRows[2][0],d,n)
+    private fun scatteredLight(c: Canvas, shader: Shader, weight: Float) {
+        if(weight<=.001f)return
+        auroraPaint.shader=shader
+        auroraPaint.alpha=(weight*255).roundToInt().coerceIn(0,255)
+        // Feather the top of the illumination into the surrounding frame.
+        for(y in 1..15) {
+            val ramp=y/16f
+            auroraPaint.alpha=(weight*ramp*ramp*(3f-2f*ramp)*255).roundToInt().coerceIn(0,255)
+            c.drawRect(0f,y.toFloat(),180f,y+1f,auroraPaint)
+        }
+        auroraPaint.alpha=(weight*255).roundToInt().coerceIn(0,255)
+        c.drawRect(0f,16f,180f,112f,auroraPaint)
+    }
+
     fun sky(c: Canvas,t: Float,d: Float,n: Float) {
-        for (y in 0..111) box(c,0,y,180,1,tone(skyRows[0][y],skyRows[1][y],skyRows[2][y],d,n))
+        if (skyDusk != d || skyNight != n) {
+            skyDusk=d
+            skyNight=n
+            for (y in 0..111) box(skyCanvas,0,y,180,1,tone(skyRows[0][y],skyRows[1][y],skyRows[2][y],d,n))
+            scatteredLight(skyCanvas,morningGlow,(1f-d-n).coerceAtLeast(0f))
+            scatteredLight(skyCanvas,duskGlow,d)
+            scatteredLight(skyCanvas,moonMist,n)
+        }
+        c.drawBitmap(skyBase,0f,0f,blit)
         for ((x,y,k) in minuteStars) {
             val alpha = ((49+24*sin(t*.36f+k*2.4f))*n).toInt()
             box(c,x,y,1,1,if (k>5) 0x98ccec else 0xd9ceea,alpha)
@@ -142,7 +229,43 @@ internal class VillageAtmosphere {
         }
     }
 
+    fun birds(c: Canvas,t: Float,d: Float,n: Float) {
+        val leftToRight = (t*.055f+.38f)%1f
+        val envelope = (sin(leftToRight*3.141593f)*.80f+.2f)
+        val origin = (-19f+220f*leftToRight).roundToInt()
+        val silhouette=tone(0x315d75,0x664663,0x1d3350,d,n)
+        for (i in 0..2) {
+            val x=origin-i*7
+            val y=(45+i*3+sin(t*.5f+i)*1.2f).roundToInt()
+            val wing=if(sin(t*4.2f-i*.94f)>0f)-1 else 1
+            val alpha=((144-i*13)*envelope*(1f-n)).toInt()
+            box(c,x,y,2,1,silhouette,alpha)
+            box(c,x-1,y+wing,1,1,silhouette,alpha)
+            box(c,x+2,y+wing,1,1,silhouette,alpha)
+        }
+    }
+
     fun mountains(c: Canvas,t: Float,d: Float,n: Float) {
+        if (mountainDusk != d || mountainNight != n) {
+            mountainDusk=d
+            mountainNight=n
+            farBase.eraseColor(Color.TRANSPARENT)
+            nearBase.eraseColor(Color.TRANSPARENT)
+            paintFarMountains(farCanvas,d,n)
+            paintNearMountains(nearCanvas,d,n)
+        }
+        c.drawBitmap(farBase,0f,0f,blit)
+        val fogColor=tone(0xfae0cb,0xffb69d,0x9cabc9,d,n)
+        for (i in fog.indices) {
+            val (x,y,w,a)=fog[i]
+            val dx=(sin(t*.115f+i*.19f)*6).roundToInt()
+            box(c,x+dx,y,w,1,fogColor,a+18)
+            box(c,x+dx+4,y+1,w+8,2,fogColor,a+8)
+        }
+        c.drawBitmap(nearBase,0f,0f,blit)
+    }
+
+    private fun paintFarMountains(c: Canvas,d: Float,n: Float) {
         val mountain = tone(0x637da1,0x966b8c,0x2c4665,d,n)
         val sunned = tone(0x90a4b9,0xc08998,0x476887,d,n)
         val shade = tone(0x4a6689,0x725475,0x20364f,d,n)
@@ -152,20 +275,16 @@ internal class VillageAtmosphere {
         poly(c,ridge,mountain)
         for (f in alpine) poly(c,f.vertices,when(f.tone){1->sunned;2->shade;3->snow;else->moraine})
         for (f in strata) poly(c,f.vertices,when(f.tone){1->sunned;2->shade;else->moraine})
-        val fogColor = tone(0xfae0cb,0xffb69d,0x9cabc9,d,n)
-        for (i in fog.indices) {
-            val (x,y,w,a) = fog[i]
-            val dx = (sin(t*.115f+i*.19f)*6).roundToInt()
-            box(c,x+dx,y,w,1,fogColor, a+18)
-            box(c,x+dx+4,y+1,w+8,2,fogColor, a+8)
-        }
+    }
+
+    private fun paintNearMountains(c: Canvas,d: Float,n: Float) {
         poly(c,foothills,tone(0x597a82,0x795b75,0x203c52,d,n))
         poly(c,worldHills,tone(0x487169,0x634d66,0x203b48,d,n))
         val pine = tone(0x386453,0x513e59,0x192f40,d,n)
         val litPine = tone(0x547e67,0x76536b,0x2e5360,d,n)
         for ((x,y,k,h) in treeLine) {
             if (x !in -2..182) continue
-            val color = if(k>0)pine else litPine
+            val color = if(k>0) pine else litPine
             box(c,x,y-h,1,h+2,color)
             box(c,x-1,y-h+2,3,h-1,color)
             if (h>5) box(c,x-2,y-3,5,3,color)
@@ -176,9 +295,30 @@ internal class VillageAtmosphere {
     fun ground(c: Canvas, d: Float, n: Float) {
         val light=tone(0x91aa75,0xb88783,0x4d746f,d,n)
         val shaded=tone(0x345d50,0x57455f,0x1e3b46,d,n)
+        val cool=tone(0x3a6353,0x5b4c64,0x1b3844,d,n)
+        val moss=tone(0x55785a,0x80636b,0x2a5056,d,n)
+        for (bank in mossBanks) poly(c,bank.vertices,if(bank.tone==1)cool else moss)
         for ((x,y,k,w) in meadow) {
             box(c,x,y,w,1,if(k>2) light else shaded,if(k==4)140 else 73)
             if (k==4 && y>178) box(c,x+1,y-1,1,1,light,123)
+        }
+        val filtered=tone(0xdacc8c,0xdf9a79,0x426672,d,n)
+        for ((x,y,w) in dapple) {
+            val alpha=(45+15*d-31*n).roundToInt()
+            box(c,x,y,w,1,filtered,alpha)
+            box(c,x+2,y+1,w-2,1,filtered,alpha/2)
+            box(c,x+3,y-1,w/2,1,filtered,alpha/2)
+        }
+        val fernLeaf=tone(0x668852,0x8c6870,0x38616a,d,n)
+        for ((x,y,side) in ferns) {
+            box(c,x,y-5,1,6,shaded)
+            box(c,x+side,y-6,1,2,light,210)
+            box(c,x+2*side,y-7,1,2,light,181)
+            box(c,x-2,y-4,2,1,fernLeaf)
+            box(c,x-3,y-5,2,1,light,171)
+            box(c,x+1,y-3,3,1,fernLeaf)
+            box(c,x+3,y-4,2,1,light,150)
+            box(c,x-2,y-2,2,1,fernLeaf)
         }
         for (i in blossoms.indices) {
             val (x,y)=blossoms[i]

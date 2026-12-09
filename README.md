@@ -14,6 +14,12 @@ Desliza sobre el cielo para empujar las nubes; de noche quedará una estela brev
 
 Elige **Mañana**, **Tarde** o **Noche** y mantén presionado en el cielo, fuera del pueblo. Observa los rayos solares, los eclipses con la luna ascendente o las espirales estrelladas, respectivamente. Al soltar, el efecto se desvanece en medio segundo. El arrastre de nubes y su estela siguen disponibles; los tres menús no cambian.
 
+## Dirección visual
+
+La cordillera, el bosque, los reflejos y los cielos se dibujan en capas de pixel art nativas. La mañana tiene luz marfil y aves; la tarde, bruma coral y reflejos cálidos; la noche, tonos índigo, humo suave y luciérnagas. Las referencias guiaron la luz y la composición; no se copiaron fondos de las imágenes.
+
+Comprueba el dibujo y el movimiento en los tres horarios, tanto en vertical como en horizontal. Prueba un toque justo encima y otro sobre una montaña: solo el cielo responde. Desde el menú de opciones, **Pausar** debe congelar también el movimiento ambiental.
+
 ## Abrir e instalar
 
 1. Abre la carpeta en Android Studio y sincroniza. El proyecto conserva las versiones de Gradle/AGP y el SDK 37 de Menu2; requiere Android Studio compatible y JDK 21 para el daemon.

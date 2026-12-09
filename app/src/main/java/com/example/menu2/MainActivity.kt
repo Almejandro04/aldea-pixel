@@ -1,5 +1,6 @@
 package com.example.menu2
 
+import android.content.res.ColorStateList
 import android.os.Bundle
 import android.view.ContextMenu
 import android.view.KeyEvent
@@ -21,6 +22,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var timeButton: View
     private lateinit var phase: TextView
     private var selectedHouse = 0
+    private val phaseAccent = intArrayOf(0xffd7e7c6.toInt(),0xffffc29f.toInt(),0xffbfcef5.toInt())
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -52,7 +54,12 @@ class MainActivity : AppCompatActivity() {
         }
         registerForContextMenu(scene)
         scene.openHouse = { house -> selectedHouse = house; scene.showContextMenu() }
-        scene.onPeriod = { phase.setText(it.label) }
+        scene.onPeriod = { period ->
+            val accent = phaseAccent[period.ordinal]
+            phase.setText(period.label)
+            phase.setTextColor(accent)
+            timeButton.backgroundTintList = ColorStateList.valueOf(accent)
+        }
         timeButton.setOnClickListener { openClock(it) }
         findViewById<View>(R.id.house_button).setOnClickListener {
             AlertDialog.Builder(this).setTitle(R.string.choose_house)

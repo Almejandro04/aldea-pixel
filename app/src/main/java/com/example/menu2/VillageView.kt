@@ -20,12 +20,27 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     private data class House(val x: Int, val y: Int, val roof: Int, val neon: Int)
     private data class Spark(val x: Int, val y: Int, val start: Float)
     private data class Trip(val start: Float, val visit: Boolean)
+    private companion object { val HOUSE_DRAW_ORDER = intArrayOf(2,0,1) }
     private val homes = listOf(House(32,158,0xb54766,0xff8a70), House(148,158,0x438389,0x75bfff), House(90,126,0x8060ac,0xffc078))
     private val paint = Paint().apply { isFilterBitmap = false }
-    private val skylineX = intArrayOf(0,20,36,57,77,99,119,145,164,180)
-    private val skylineY = intArrayOf(99,80,97,74,94,79,102,82,100,88)
     private val board = Bitmap.createBitmap(180,224,Bitmap.Config.ARGB_8888)
     private val world = Canvas(board)
+    private val terrain = Bitmap.createBitmap(180,224,Bitmap.Config.ARGB_8888)
+    private val buildings = Bitmap.createBitmap(180,224,Bitmap.Config.ARGB_8888)
+    private val terrainCanvas = Canvas(terrain)
+    private val buildingCanvas = Canvas(buildings)
+    private val celestial = Bitmap.createBitmap(180,96,Bitmap.Config.ARGB_8888)
+    private val celestialCanvas = Canvas(celestial)
+    private var celestialNight=-1f
+    private var celestialDusk=-1f
+    private val layerPaint = Paint()
+    private var layer = world
+    private var terrainNight = -1f
+    private var terrainDusk = -1f
+    private val terrainPalette = IntArray(7)
+    private var buildingNight = -1f
+    private var buildingDusk = -1f
+    private var buildingLights = -1
     private val atmosphere = VillageAtmosphere()
     private val lighting = VillageLighting()
     private val boardBounds = RectF()
@@ -38,6 +53,8 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         intArrayOf(0x8b7098,0xf0a09b,0xa584a0,0x725f7c,0x655373,0x987989,0xb998a2),
         intArrayOf(0x0b1e2b,0x133142,0x25424b,0x1b343f,0x203b40,0x31564f,0x4c5c60))
     private val rng = Random(27)
+    private val farClouds=listOf(Triple(2,20,1),Triple(86,34,1),Triple(148,16,1))
+    private val nearClouds=listOf(Triple(32,52,2),Triple(112,60,1),Triple(169,43,2))
     private val stars = List(56) { Triple(rng.nextInt(180), rng.nextInt(83), rng.nextFloat()) }
     private val trails = ArrayDeque<Spark>()
     private val trips = arrayOfNulls<Trip>(3)
@@ -50,6 +67,9 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     private var fromDusk = 0f
     private var now = 0f
     private var frame = 0L
+    private val redraw = Runnable {
+        if (!paused && isShown && hasWindowFocus()) invalidate()
+    }
     private var drag = 0f
     private val skyPress = SkyPress()
     private val solarSky by lazy { SolarSky() }
@@ -65,6 +85,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             field = value
             if (value) { transition = 1f; trails.clear(); clearSkyPress() }
             frame = 0L
+            removeCallbacks(redraw)
             invalidate()
         }
     var openHouse: (Int) -> Unit = {}
@@ -134,14 +155,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     }
     override fun performClick(): Boolean { super.performClick(); return true }
 
-    private fun inSky(x: Float, y: Float): Boolean {
-        if (x < 0f || x >= 180f || y < 0f || y >= 83f) return false
-        for (i in 1 until skylineX.size) if (x < skylineX[i]) {
-            val u = (x-skylineX[i-1]) / (skylineX[i]-skylineX[i-1])
-            return y < skylineY[i-1] + (skylineY[i]-skylineY[i-1])*u
-        }
-        return false
-    }
+    private fun inSky(x: Float, y: Float) = atmosphere.isOpenSky(x,y)
 
     internal fun previewSky(): Boolean {
         if (paused || skyPointer != MotionEvent.INVALID_POINTER_ID) return false
@@ -158,16 +172,18 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     }
 
     override fun onDetachedFromWindow() {
+        removeCallbacks(redraw)
+        frame = 0L
         clearSkyPress()
         super.onDetachedFromWindow()
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (!hasWindowFocus) {
-            clearSkyPress()
-            invalidate()
-        }
+        frame = 0L
+        removeCallbacks(redraw)
+        if (!hasWindowFocus) clearSkyPress()
+        invalidate()
     }
 
     fun setPeriod(value: Period) {
@@ -223,21 +239,21 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         paint.shader=null
         paint.style=Paint.Style.FILL
         paint.color=(a.coerceIn(0,255) shl 24) or rgb
-        world.drawRect(x.toFloat(),y.toFloat(),(x+w).toFloat(),(y+h).toFloat(),paint)
+        layer.drawRect(x.toFloat(),y.toFloat(),(x+w).toFloat(),(y+h).toFloat(),paint)
     }
     private fun glow(x:Int,y:Int,r:Int,rgb:Int,a:Int) {
         if(a<=0)return
         paint.color=Color.WHITE
         paint.shader=RadialGradient(x.toFloat(),y.toFloat(),r.toFloat(),
             intArrayOf((a.coerceIn(0,255) shl 24) or rgb,rgb),null,Shader.TileMode.CLAMP)
-        world.drawCircle(x.toFloat(),y.toFloat(),r.toFloat(),paint)
+        layer.drawCircle(x.toFloat(),y.toFloat(),r.toFloat(),paint)
         paint.shader=null
     }
     private fun ellipse(x:Int,y:Int,rx:Int,ry:Int,c:Int,a:Int=255) {
         paint.shader=null
         paint.style=Paint.Style.FILL
         paint.color=(a.coerceIn(0,255) shl 24) or c
-        world.drawOval(RectF((x-rx).toFloat(),(y-ry).toFloat(),(x+rx+1).toFloat(),(y+ry+1).toFloat()),paint)
+        layer.drawOval(RectF((x-rx).toFloat(),(y-ry).toFloat(),(x+rx+1).toFloat(),(y+ry+1).toFloat()),paint)
     }
     private fun polygon(c:Int,a:Int=255,vararg points:Pair<Int,Int>) {
         if(points.size<3)return
@@ -249,7 +265,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         paint.shader=null
         paint.style=Paint.Style.FILL
         paint.color=(a.coerceIn(0,255) shl 24) or c
-        world.drawPath(path,paint)
+        layer.drawPath(path,paint)
     }
     private fun pathLine(points:List<Pair<Float,Float>>,c:Int,width:Float) {
         if(points.size<2)return
@@ -263,19 +279,32 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         paint.strokeCap=Paint.Cap.SQUARE
         paint.strokeJoin=Paint.Join.ROUND
         paint.color=c
-        world.drawPath(path,paint)
+        layer.drawPath(path,paint)
         paint.style=Paint.Style.FILL
     }
+    // Deliberately stepped cloud silhouettes. One fill per span avoids seams from
+    // repeated translucency; short highlights follow the lit, top-left lobes.
+    private val cloudSpans = arrayOf(
+        intArrayOf(13,17, 23,25), intArrayOf(10,19,21,27), intArrayOf(9,27),
+        intArrayOf(6,28), intArrayOf(3,30), intArrayOf(1,29),
+        intArrayOf(0,27), intArrayOf(3,24), intArrayOf(7,19)
+    )
     private fun cloud(x:Int,y:Int,s:Int,fill:Int,shade:Int,highlight:Int,alpha:Int) {
-        rect(x+3*s,y+5*s,23*s,4*s,shade,alpha)
-        rect(x+6*s,y+2*s,7*s,5*s,shade,alpha)
-        rect(x+13*s,y,8*s,7*s,shade,alpha)
-        rect(x+20*s,y+3*s,7*s,4*s,shade,alpha)
-        rect(x+4*s,y+3*s,8*s,4*s,fill,alpha)
-        rect(x+11*s,y+1*s,10*s,6*s,fill,alpha)
-        rect(x+19*s,y+4*s,8*s,3*s,fill,alpha)
-        rect(x+7*s,y+2*s,5*s,2*s,highlight,(alpha*.82f).toInt())
-        rect(x+14*s,y+1*s,5*s,2*s,highlight,(alpha*.64f).toInt())
+        for(row in cloudSpans.indices) {
+            val runs=cloudSpans[row]
+            val tint=when(row) {
+                0,1 -> mix(fill,highlight,.64f)
+                2,3 -> mix(fill,highlight,.24f)
+                4,5 -> fill
+                6,7 -> mix(fill,shade,.41f)
+                else -> shade
+            }
+            for(i in runs.indices step 2)
+                rect(x+runs[i]*s,y+row*s,(runs[i+1]-runs[i])*s,s,tint,alpha)
+        }
+        rect(x+8*s,y+5*s,7*s,s,highlight,(alpha*.23f).toInt())
+        rect(x+19*s,y+4*s,6*s,s,highlight,(alpha*.32f).toInt())
+        rect(x+6*s,y+6*s,11*s,s,shade,(alpha*.30f).toInt())
     }
     private fun loadAnimalSprite(id: Int): Bitmap {
         val source = requireNotNull(BitmapFactory.decodeResource(resources, id, BitmapFactory.Options().apply {
@@ -364,29 +393,10 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
                 rect(x,y,1,1,0xc5d5ed,a)
                 if(k>.94f){rect(x-1,y,3,1,0xc5d5ed,a/2);rect(x,y-1,1,3,0xc5d5ed,a/2)}
             }
-            glow(143,25,24,0xe6d7b4,(39*n).toInt())
-            // Paint only the lit part of the moon; its shadow reveals the actual sky.
-            for (my in 17..33) for (mx in 135..151) {
-                val litDisk=(mx-143)*(mx-143)+(my-25)*(my-25)<=64
-                val inShadow=(mx-147)*(mx-147)*64+(my-22)*(my-22)*49<=3136
-                if(litDisk&&!inShadow) {
-                    val tint=when {
-                        (my==22 && mx in 136..137) || (my==28 && mx in 137..139) -> 0xd1b88e
-                        my>=30 -> 0xffecc6
-                        else -> 0xf1dfb8
-                    }
-                    rect(mx,my,1,1,tint,(255*n).toInt())
-                }
-            }
         }
-        if(n<.99f){
-            val sx=(137-92*d).toInt()
-            val sy=(31+9*d).toInt()
-            val sunColor=mix(0xffd49a,0xff927f,d)
-            glow(sx,sy,28,sunColor,((1-n)*112).toInt())
-            ellipse(sx,sy,9,9,mix(0xffe5b5,0xffb3a5,d),((1-n)*255).toInt())
-        }
+        drawCelestial(n,d)
         drawCloudBank(t,d,n)
+        atmosphere.birds(world,t,d,n)
         val skyStrength = skyPress.strength(tick)
         if (skyStrength > 0f) {
             val time = skyPress.ageSeconds(tick)
@@ -399,18 +409,10 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             }
         }
         atmosphere.mountains(world,t,d,n)
-        drawGround(p,n)
-        atmosphere.ground(world,d,n)
-        drawTerrace(p,n)
-        drawForest(n,d,t)
-        drawPlaza(p,n)
-        drawRoads(p)
-        drawStairTreads(p,n)
+        drawTerrainLayer(p,n,d)
         drawPlazaReflections(n,t)
         lighting.ground(world,t,n,d)
-        for(i in listOf(2,0,1)) drawHouse(i,n,d)
-        drawLamp(66,177,n)
-        drawLamp(114,177,n)
+        drawBuildingLayer(n,d,t)
         drawFountain(n,d,t)
         for(i in homes.indices) drawWalker(i,t)
         atmosphere.motes(world,t,d,n)
@@ -435,7 +437,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             canvas.drawRect(ox, 0f, ox+180*scale, oy+1f, paint)
             val bottom = oy+224*scale
             if (height > bottom) {
-                if (lowerFrameColor != p[3] || lowerFrame == null) updateLowerFrame(bottom,p[3],frameEdge)
+                if (lowerFrameColor != p[4] || lowerFrame == null) updateLowerFrame(bottom,p[4],frameEdge)
                 paint.shader = lowerFrame
                 canvas.drawRect(ox, bottom-1f, ox+180*scale, height.toFloat(), paint)
             }
@@ -443,7 +445,54 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         }
         paint.color=Color.WHITE
         canvas.drawBitmap(board,null,boardBounds,paint)
-        if(!paused&&isShown) postInvalidateDelayed(24L)
+        // Give native menus a quiet UI queue and stop painting behind their windows.
+        removeCallbacks(redraw)
+        if(!paused && isShown && hasWindowFocus()) postDelayed(redraw,30L)
+    }
+
+    private fun drawCelestial(n:Float,d:Float) {
+        if (celestialNight!=n || celestialDusk!=d) {
+            celestialNight=n
+            celestialDusk=d
+            celestial.eraseColor(Color.TRANSPARENT)
+            layer=celestialCanvas
+            try { paintCelestial(n,d) }
+            finally { layer=world }
+        }
+        world.drawBitmap(celestial,0f,0f,layerPaint)
+    }
+
+    private fun paintCelestial(n:Float,d:Float) {
+        if(n>.01f) {
+            glow(143,25,24,0xe6d7b4,(39*n).toInt())
+            // Paint only the lit part of the moon; its shadow reveals the actual sky.
+            for (my in 17..33) for (mx in 135..151) {
+                val litDisk=(mx-143)*(mx-143)+(my-25)*(my-25)<=64
+                val inShadow=(mx-147)*(mx-147)*64+(my-22)*(my-22)*49<=3136
+                if(litDisk&&!inShadow) {
+                    val tint=when {
+                        (my==22 && mx in 136..137) || (my==28 && mx in 137..139) -> 0xd1b88e
+                        my>=30 -> 0xffecc6
+                        else -> 0xf1dfb8
+                    }
+                    rect(mx,my,1,1,tint,(255*n).toInt())
+                }
+            }
+        }
+        if(n<.99f){
+            val sx=(137-92*d).toInt()
+            val sy=(31+9*d).toInt()
+            val sunColor=mix(0xffd49a,0xff927f,d)
+            glow(sx,sy,28,sunColor,((1-n)*112).toInt())
+            val sunBase=mix(0xffe5b5,0xffbd9e,d)
+            val sunTint=mix(0xfff4cb,0xffdf9b,d)
+            val duskBand=mix(0xffdaa5,0xff8e81,d)
+            ellipse(sx,sy,9,9,sunBase,((1-n)*255).toInt())
+            rect(sx-6,sy-4,12,2,sunTint,((1-n)*(80+70*d)).toInt())
+            rect(sx-3,sy-6,8,2,sunTint,((1-n)*(108+68*d)).toInt())
+            rect(sx-7,sy+4,15,1,duskBand,((1-n)*(62+61*d)).toInt())
+            rect(sx-5,sy+7,11,1,duskBand,((1-n)*(89+71*d)).toInt())
+        }
     }
 
     private fun updateUpperFrame(color: Int, edge: Int) {
@@ -458,20 +507,64 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             0xff000000.toInt() or color, 0xff000000.toInt() or edge, Shader.TileMode.CLAMP)
     }
 
+    private fun wrapCloud(x:Float): Int = (((x+64f) % 252f + 252f) % 252f).toInt()-64
+
     private fun drawCloudBank(t:Float,d:Float,n:Float) {
         val fill=mix(mix(0xe1e8e5,0xe6b6bf,d*.68f),0x294451,n*.78f)
         val shade=mix(mix(0x9bafbf,0xb2768b,d*.72f),0x172f3a,n*.72f)
         val highlight=mix(mix(0xf8f3e5,0xffd5c9,d*.48f),0x5d7882,n*.64f)
-        val far=listOf(Triple(2,20,1),Triple(86,34,1),Triple(148,16,1))
-        val near=listOf(Triple(32,52,2),Triple(112,60,1),Triple(169,43,2))
-        for((i,c) in far.withIndex()) {
-            val x=((c.first+t*(.42f+i*.06f)+220f+drag*.25f)%220f).toInt()-24
+        for((i,c) in farClouds.withIndex()) {
+            val x=wrapCloud(c.first+t*(.42f+i*.06f)+drag*.25f)
             cloud(x,c.second,c.third,fill,shade,highlight,(142-30*n).toInt())
         }
-        for((i,c) in near.withIndex()) {
-            val x=((c.first-t*(.28f+i*.05f)+220f+drag*.55f)%220f).toInt()-28
+        for((i,c) in nearClouds.withIndex()) {
+            val x=wrapCloud(c.first-t*(.28f+i*.05f)+drag*.55f)
             cloud(x,c.second,c.third,fill,shade,highlight,(103-24*n).toInt())
         }
+    }
+
+    private fun drawTerrainLayer(p:IntArray,n:Float,d:Float) {
+        if(terrainNight!=n || terrainDusk!=d || !p.contentEquals(terrainPalette)) {
+            terrainNight=n
+            terrainDusk=d
+            p.copyInto(terrainPalette)
+            terrain.eraseColor(Color.TRANSPARENT)
+            layer=terrainCanvas
+            try {
+                drawGround(p,n)
+                atmosphere.ground(layer,d,n)
+                drawTerrace(p,n)
+                drawForest(n,d)
+                drawPlaza(p,n)
+                drawRoads(p)
+                drawStairTreads(p,n)
+            } finally { layer=world }
+        }
+        world.drawBitmap(terrain,0f,0f,layerPaint)
+    }
+
+    private fun drawBuildingLayer(n:Float,d:Float,t:Float) {
+        val mask=light[0]+3*light[1]+9*light[2]+13
+        if(buildingNight!=n || buildingDusk!=d || buildingLights!=mask) {
+            buildingNight=n
+            buildingDusk=d
+            buildingLights=mask
+            buildings.eraseColor(Color.TRANSPARENT)
+            layer=buildingCanvas
+            try {
+                for(i in HOUSE_DRAW_ORDER) drawHouse(i,n,d)
+                drawLamp(66,177,n)
+                drawLamp(114,177,n)
+            } finally { layer=world }
+        }
+        for(i in 0..1) {
+            val (x,y)=homes[i]
+            val chimneyX=if(i==0)x+8 else x-11
+            val chimneyTop=y-39+if(i==0)4 else 5
+            val lit=if(light[i]==0)n else if(isLit(i))1f else 0f
+            chimneySmoke(chimneyX+2,chimneyTop-2,t,n,d,lit)
+        }
+        world.drawBitmap(buildings,0f,0f,layerPaint)
     }
 
     private fun drawGround(p:IntArray,n:Float) {
@@ -484,8 +577,8 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     }
 
     private fun drawRoads(p:IntArray) {
-        val edge=mix(p[4],p[6],.42f)
-        val path=mix(p[4],p[6],.72f)
+        val edge=mix(p[4],p[6],.53f)
+        val path=mix(p[4],p[6],.80f)
         val center=listOf(90f to 126f,90f to 142f,90f to 153f)
         val left=sideApproach(0)
         val right=sideApproach(1)
@@ -496,7 +589,19 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             pathLine(points,edge,9f)
             pathLine(points,path,5f)
         }
-        for(x in listOf(53,58,122,127)) rect(x,207,2,1,mix(path,0xf0c6a6,.18f))
+        val inset=mix(path,0xf0c6a6,.22f)
+        val joint=mix(path,0x322f48,.37f)
+        for (i in 1..21) {
+            val (px,py)=samplePath(lower,i/22f)
+            val x=px.roundToInt()
+            val y=py.roundToInt()
+            rect(x-1,y,3,1,inset,158)
+            rect(x+if(i%2==0)1 else -1,y+1,1,1,joint,132)
+        }
+        for (side in listOf(left,right)) for (i in 1..4) {
+            val (px,py)=samplePath(side,i/5f)
+            rect(px.roundToInt()-1,py.roundToInt(),3,1,inset,145)
+        }
     }
 
     private fun drawTerrace(p:IntArray,n:Float) {
@@ -510,6 +615,23 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         }
         rect(58,132,3,10,mix(stone,0xe2c9a7,.17f))
         rect(119,132,3,10,mix(stone,0x312c43,.25f))
+        val seam=mix(stone,0x3f3a54,.44f)
+        val rim=mix(stone,0xffd7a2,.29f-n*.08f)
+        for (x in 61..117 step 7) {
+            rect(x,142,1,4,seam,193)
+            rect(x+1,143,5,1,rim,95)
+        }
+        for (side in 0..1) {
+            val x=if(side==0)64 else 116
+            val leafy=mix(p[5],0x1f4150,.28f+n*.25f)
+            ellipse(x,135,5,2,seam,180)
+            rect(x-3,132,7,3,seam)
+            rect(x-4,131,9,2,rim)
+            rect(x-3,130,7,1,leafy)
+            rect(x-2,128,4,2,leafy)
+            rect(x-1,128,1,1,mix(0xe2a48d,0xb08995,n),218)
+            rect(x+2,129,1,1,mix(0xf0ca9f,0xb69c85,n),212)
+        }
     }
 
     private fun drawStairTreads(p:IntArray,n:Float) {
@@ -520,7 +642,63 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         }
     }
 
-    private fun drawForest(n:Float,d:Float,t:Float) {
+    // Authored clusters: a ragged broadleaf crown and a separate taller silhouette.
+    // Each digit is a palette index, with rim light on the exposed leaf clusters.
+    private val broadCanopy = arrayOf(
+        "........441...........",
+        "......445544.443......",
+        ".....344444444433.....",
+        "...344444433345433....",
+        "..34555434323344333...",
+        ".3444444323323343331..",
+        ".34443333323233432211.",
+        "344333242233323343321.",
+        ".33423322334332322121.",
+        ".3223232323222322211..",
+        "..21222233222322111...",
+        "....1222322321111.....",
+        "......11221111........"
+    )
+    private val tallCanopy = arrayOf(
+        "........445...........",
+        "......445543..........",
+        "......45544434........",
+        ".....3444333443.......",
+        "....445444333432......",
+        "...34444333443331.....",
+        "....4333454433331.....",
+        "..344443343342321.....",
+        ".34544343233233221....",
+        "..4333232333433321....",
+        ".33434232223223211....",
+        ".32323324332222111....",
+        "..212223233222111.....",
+        "....1122322211........",
+        ".......11111.........."
+    )
+
+    private fun drawCanopy(x:Int,y:Int,s:Int,tall:Boolean,low:Int,mid:Int,high:Int,d:Float,n:Float) {
+        val art=if(tall)tallCanopy else broadCanopy
+        val flip=x>90
+        val palette=intArrayOf(0,mix(low,0x172c37,.28f),low,mid,high,
+            mix(high,mix(0xd6dc88,0xffc38d,d),.62f-.32f*n))
+        for(row in art.indices) {
+            val pixels=art[row]
+            var col=0
+            while(col<pixels.length) {
+                val mark=pixels[col]
+                var end=col+1
+                while(end<pixels.length && pixels[end]==mark)end++
+                if(mark!='.') {
+                    val worldX=if(flip)x+(10-end)*s else x+(col-11)*s
+                    rect(worldX,y+(row-art.size+4)*s,(end-col)*s,s,palette[mark-'0'])
+                }
+                col=end
+            }
+        }
+    }
+
+    private fun drawForest(n:Float,d:Float) {
         val trunk=mix(0x624b49,0x293f47,n*.58f)
         val low=mix(mix(0x294e44,0x503b50,d),0x173a48,n)
         val mid=mix(mix(0x4c7655,0x805763,d),0x28545a,n)
@@ -540,48 +718,18 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             pathLine(listOf(x.toFloat() to (trunkY+4*s).toFloat(),(x+6*s).toFloat() to (y+2*s).toFloat()),trunk,2f)
             pathLine(listOf((x-1*s).toFloat() to (trunkY+12*s).toFloat(),(x-5*s).toFloat() to (trunkY+14*s).toFloat()),trunk,1.5f)
             pathLine(listOf((x+1*s).toFloat() to (trunkY+12*s).toFloat(),(x+5*s).toFloat() to (trunkY+14*s).toFloat()),trunk,1.5f)
-            ellipse(x,y,8*s,5*s,low)
-            ellipse(x-4*s,y-4*s,6*s,6*s,mid)
-            ellipse(x+4*s,y-3*s,6*s,7*s,high)
-            ellipse(x,y-8*s,6*s,6*s,mix(mid,high,.45f))
-            ellipse(x-7*s,y-2*s,3*s,3*s,mix(mid,high,.35f))
-            ellipse(x+7*s,y-3*s,3*s,3*s,mix(high,0xa3a779,.2f))
-            rect(x-6*s,y-4*s,3*s,2*s,mix(high,0xa3a779,.22f),(95+35*n).toInt())
-            rect(x+2*s,y-10*s,3*s,2*s,mix(high,0xb3a67a,.18f),(85+30*n).toInt())
-            val leafGlow=mix(high,mix(0xcad087,0xffc495,d),(1f-n)*.64f)
-            val deepLeaf=mix(low,mid,.58f)
-            rect(x-9*s,y-5*s,4*s,2*s,mid)
-            rect(x-7*s,y-8*s,4*s,2*s,high)
-            rect(x-5*s,y-11*s,5*s,2*s,high)
-            rect(x-4*s,y-12*s,3*s,s,leafGlow,146)
-            rect(x,y-13*s,4*s,s,high)
-            rect(x+4*s,y-8*s,5*s,2*s,high)
-            rect(x+7*s,y-6*s,3*s,2*s,mix(high,mid,.38f))
-            rect(x+4*s,y+1*s,4*s,2*s,deepLeaf)
-            rect(x-7*s,y+2*s,5*s,2*s,deepLeaf)
-            rect(x-2*s,y-4*s,3*s,s,leafGlow,130)
-            rect(x+4*s,y-5*s,3*s,s,leafGlow,125)
-            rect(x-7*s,y-7*s,2*s,s,leafGlow,177)
-            rect(x-4*s,y-2*s,2*s,s,deepLeaf,181)
-            rect(x+3*s,y-2*s,3*s,s,deepLeaf,161)
-            val shimmer=((.5f+.5f*sin(t*.66f+x))*72*(1-n*.44f)).toInt()
-            rect(x-3*s,y-11*s,2*s,s,leafGlow,shimmer)
-            rect(x+4*s,y-7*s,s,s,leafGlow,shimmer/2)
+            drawCanopy(x,y,s, (x+y)%3==0, low,mid,high,d,n)
             rect(x-2*s,y+8*s,s,5*s,mix(trunk,0xc98f66,.35f))
             rect(x+s,y+11*s,s,4*s,mix(trunk,0x283446,.35f))
-            val leafShadow=mix(mid,0x153e46,.42f)
-            for((dx,dy) in listOf(-7 to -6,-4 to -10,-1 to -12,2 to -10,5 to -7,7 to -5)) {
-                rect(x+dx*s,y+dy*s,2*s,s,leafGlow,178)
-                rect(x+(dx-1)*s,y+(dy+1)*s,s,s,leafGlow,123)
-            }
-            for((dx,dy) in listOf(-6 to 1,-2 to -2,1 to 2,4 to 0,7 to -2))
-                rect(x+dx*s,y+dy*s,2*s,s,leafShadow,165)
             ellipse(x,y+5*s,8*s,2*s,0x47756d,(22*n).toInt())
         }
         for((x,y) in listOf(28 to 184,152 to 171,21 to 215,163 to 217)) {
             ellipse(x,y,7,3,mix(low,0x9a876e,.22f))
             ellipse(x-3,y-2,4,4,mid)
             ellipse(x+2,y-3,4,4,high)
+            rect(x-2,y-5,3,1,mix(mid,high,.55f))
+            rect(x+1,y-7,4,1,mix(high,0xd1c782,.26f))
+            rect(x+4,y-1,2,1,mid)
         }
     }
 
@@ -651,12 +799,47 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         rect(x-4,y+5,8,1,0xcba981,(54*n).toInt())
     }
 
+    private fun tileRoofRow(x:Int, y:Int, half:Int, row:Int, roof:Int, litEdge:Int) {
+        if(row%3!=1 || half<7) return
+        val span=half*2
+        for(col in 3+((row/3)%2)*2 until span-3 step 5) {
+            rect(x-half+col,y,3,1,litEdge,149)
+            rect(x-half+col+3,y,1,1,mix(roof,0x231f36,.43f),126)
+        }
+        rect(x-half+1,y,2,1,litEdge,172)
+    }
+
+    private fun chimneySmoke(x:Int,y:Int,t:Float,n:Float,d:Float,lit:Float) {
+        if(lit<=.01f) return
+        val tint=mix(mix(0xf1e0ca,0xffbd9f,d),0x839db8,n)
+        for (i in 0..3) {
+            val age=(t*.29f+i*.25f)%1f
+            val dx=(age*7+sin(age*4.4f+t*.35f)*1.35f).roundToInt()
+            val vertical=(age*14).roundToInt()
+            val a=(68*lit*sin(age*PI).toFloat()).toInt()
+            val w=2+(age*3).toInt()
+            rect(x+dx-w/2,y-vertical,w,1,tint,a)
+            if(age>.40f) rect(x+dx-w/2+1,y-vertical-1,w-1,1,tint,a/2)
+        }
+    }
+
     private fun drawHouse(i:Int,n:Float,d:Float) {
         val h=homes[i];val (x,y)=h
         val lit=if(light[i]==0)n else if(isLit(i))1f else 0f
         val wall=mix(mix(0xe5c5a0,0xc98e91,d),0x51475f,n)
         val roof=mix(h.roof,0x333252,n*.62f)
         val trim=mix(0x704b49,0x2b2c46,n*.5f)
+        val roofLight=mix(roof,mix(0xffd599,0xffa280,d),.3f-.13f*n)
+        if(i<2) {
+            val chimneyX=if (i==0) x+8 else x-11
+            val chimneyTop=y-39+if(i==0) 4 else 5
+            val brick=mix(mix(0xb57967,0xbc796c,d),0x4e4357,n)
+            rect(chimneyX,chimneyTop,5,11,brick)
+            rect(chimneyX+4,chimneyTop,1,11,mix(brick,trim,.6f))
+            rect(chimneyX,chimneyTop+3,4,1,trim,125)
+            rect(chimneyX,chimneyTop+6,4,1,trim,125)
+            rect(chimneyX-1,chimneyTop-1,7,2,mix(brick,roofLight,.41f))
+        }
         ellipse(x+2,y+2,23,5,0x222033,150)
         rect(x-19,y-23,38,23,trim)
         rect(x-17,y-22,34,20,wall)
@@ -669,6 +852,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             for(r in 0..9) {
                 val half=8+r*2
                 rect(x-half,y-43+r,half*2,1,mix(roof,0x231f38,r/14f))
+                tileRoofRow(x,y-43+r,half,r,roof,roofLight)
                 if(r==2 || r==5 || r==8) {
                     rect(x-half+3,y-42+r,5,1,mix(h.roof,0xffc594,.38f))
                     rect(x+half-8,y-42+r,5,1,mix(h.roof,0xffc594,.38f))
@@ -678,6 +862,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             for(r in 0..6) {
                 val half=6+r*2
                 rect(x-half,y-49+r,half*2,1,mix(roof,0x28253f,r/10f))
+                tileRoofRow(x,y-49+r,half,r,roof,roofLight)
             }
             rect(x-18,y-43,36,2,trim)
             rect(x-2,y-52,4,4,mix(h.roof,0xe0b28a,.35f))
@@ -685,6 +870,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             for(r in 0..15) {
                 val half=5+r
                 rect(x-half,y-39+r,half*2,1,mix(roof,0x241f36,r/22f))
+                tileRoofRow(x,y-39+r,half,r,roof,roofLight)
                 if(r%4==1) {
                     rect(x-half+3,y-38+r,5,1,mix(h.roof,0xffc98d,.28f))
                     rect(x+half-8,y-38+r,5,1,mix(h.roof,0xffc98d,.28f))
@@ -697,6 +883,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             for(r in 0..12) {
                 val half=roofWidths[r]
                 rect(x-half,y-37+r,half*2,1,mix(roof,0x27243d,r/18f))
+                tileRoofRow(x,y-37+r,half,r,roof,roofLight)
                 if(r%3==0) {
                     rect(x-half+4,y-36+r,6,1,mix(h.roof,0xe4c3a5,.24f))
                     rect(x+half-10,y-36+r,6,1,mix(h.roof,0xe4c3a5,.24f))
@@ -720,6 +907,8 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             rect(x-16+(row%2)*3,yy+1,10,1,facing,102)
             rect(x+6-(row%2)*3,yy+1,9,1,facing,82)
         }
+        rect(x-18,y-21,2,18,trim)
+        rect(x+16,y-21,2,18,trim)
         rect(x-17,y-20,1,14,facing)
         rect(x+11,y-20,1,14,weathered)
         rect(x-16,y-20,32,1,facing)
@@ -739,6 +928,10 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         rect(x-2,y-11,4,11,mix(0x95664e,0x473d56,n*.72f))
         rect(x-1,y-10,1,8,mix(0xc68a61,0x7d6471,n*.55f))
         rect(x+2,y-6,1,1,0xffd08a)
+        rect(x-6,y-14,13,1,weathered)
+        rect(x-4,y-15,9,1,facing)
+        rect(x-2,y-16,5,1,weathered)
+        rect(x-1,y-17,3,1,facing)
         rect(x-6,y+1,12,1,mix(wall,0x302d46,.42f))
         for(bx in listOf(x-19,x+14)) {
             rect(bx,y-2,5,2,0x514b55)
@@ -746,6 +939,10 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             rect(bx,y-5,2,2,mix(0x789568,0x5a5878,n*.42f))
             rect(bx+3,y-6,2,2,mix(0x68855f,0x444767,n*.42f))
         }
+        // Colored glass between the eaves; a quieter detail than the nighttime trim.
+        rect(x-2,y-22,5,1,trim)
+        rect(x-1,y-23,3,3,mix(roofLight,0xe8c39c,.28f))
+        rect(x,y-24,1,1,roofLight)
         val a=(245*lit).toInt()
         rect(x-11,y-26,22,1,h.neon,a)
         rect(x-8,y-25,16,1,h.neon,a/3)
@@ -787,6 +984,16 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         rect(86,160,8,2,0x9e8d83)
         rect(84,158,12,2,0x81787a)
         rect(87,156,6,2,0xaca092)
+        rect(88,155,4,1,mix(0xd9cdae,0xa3b8c5,n))
+        // Fine animated spill, with two opposed streams falling into the basin.
+        for(i in 0..7) {
+            val travel=(t*.86f+i*.125f)%1f
+            val x=(2+travel*7f).roundToInt()
+            val y=(159+travel*travel*14f).roundToInt()
+            val spread=(60+96*sin(PI*travel).toFloat()).toInt()
+            rect(90-x,y,1,1,warmWater,spread)
+            rect(90+x,y+if(i%3==0)1 else 0,1,1,warmWater,spread-13)
+        }
         for(j in 0..5) {
             val x=87+((j*5+t*.45f).toInt()%7)
             val y=166+(j%3)*3

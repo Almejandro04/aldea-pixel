@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.view.MotionEvent
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -57,6 +58,43 @@ class SkyEffectsRenderingTest {
                 send(village, down, MotionEvent.ACTION_CANCEL, 90f, 175f)
             }
         }
+    }
+
+    @Test fun skyGestureFollowsTheNewMountainSilhouette() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        inst.runOnMainSync {
+            val art = VillageAtmosphere()
+            assertTrue("Open sky just above the central peak", art.isOpenSky(73f,50f))
+            assertTrue("Snowy peak is not interactive sky", !art.isOpenSky(73f,59f))
+            assertTrue("A different column still has sky at that height", art.isOpenSky(55f,59f))
+            assertTrue("Painting margin is not interactive", !art.isOpenSky(180f,10f))
+            val backdrop = Bitmap.createBitmap(180,224,Bitmap.Config.ARGB_8888)
+            try {
+                art.mountains(Canvas(backdrop),0f,0f,0f)
+                assertTrue("Expected actual snow/rock at the blocked touch", backdrop.getPixel(73,59) ushr 24 == 255)
+                assertTrue("Expected transparent sky above actual mountains", backdrop.getPixel(73,50) ushr 24 == 0)
+            } finally { backdrop.recycle() }
+        }
+    }
+
+    @Test fun visualPhasesAreDistinctAndPauseFreezesTheNewScenery() {
+        val inst = InstrumentationRegistry.getInstrumentation()
+        lateinit var village: VillageView
+        lateinit var night: IntArray
+        inst.runOnMainSync {
+            village = VillageView(inst.targetContext,null)
+            village.layout(0,0,180,224)
+            village.paused = true
+            val morning = snapshot(village)
+            village.setPeriod(Period.AFTERNOON)
+            val afternoon = snapshot(village)
+            village.setPeriod(Period.NIGHT)
+            night = snapshot(village)
+            assertTrue("Dusk and morning need visibly different palettes", difference(morning,afternoon,5,115)>3000)
+            assertTrue("Night and dusk need visibly different palettes", difference(afternoon,night,5,115)>3000)
+        }
+        SystemClock.sleep(600)
+        inst.runOnMainSync { assertArrayEquals(night,snapshot(village)) }
     }
 
     private fun send(view: VillageView, down: Long, action: Int, x: Float, y: Float) {
