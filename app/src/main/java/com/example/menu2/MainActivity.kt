@@ -2,6 +2,7 @@ package com.example.menu2
 
 import android.os.Bundle
 import android.view.ContextMenu
+import android.view.KeyEvent
 import android.view.Menu
 import android.view.MenuItem
 import android.view.View
@@ -25,7 +26,10 @@ class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         setContentView(R.layout.activity_main)
-        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main)) { v, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
@@ -35,6 +39,17 @@ class MainActivity : AppCompatActivity() {
         scene = findViewById(R.id.village)
         timeButton = findViewById(R.id.time_button)
         phase = findViewById(R.id.phase)
+        ViewCompat.addAccessibilityAction(scene, getString(R.string.sky_preview_action)) { _, _ ->
+            requestSkyPreview()
+        }
+        scene.setOnKeyListener { _, key, event ->
+            val activatesSky = key == KeyEvent.KEYCODE_ENTER || key == KeyEvent.KEYCODE_NUMPAD_ENTER ||
+                key == KeyEvent.KEYCODE_DPAD_CENTER || key == KeyEvent.KEYCODE_SPACE
+            if (!activatesSky) false else {
+                if (event.action == KeyEvent.ACTION_UP && !event.isCanceled) requestSkyPreview()
+                true
+            }
+        }
         registerForContextMenu(scene)
         scene.openHouse = { house -> selectedHouse = house; scene.showContextMenu() }
         scene.onPeriod = { phase.setText(it.label) }
@@ -45,6 +60,15 @@ class MainActivity : AppCompatActivity() {
                 .show()
         }
         scene.restoreState(savedInstanceState)
+    }
+
+    private fun requestSkyPreview(): Boolean {
+        if (scene.paused) {
+            scene.announceForAccessibility(getString(R.string.sky_preview_paused))
+            return false
+        }
+        scene.previewSky()
+        return true
     }
 
     private fun openClock(anchor: View) {

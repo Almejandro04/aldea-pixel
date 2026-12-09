@@ -26,16 +26,21 @@ internal class StarrySky {
     private class Flow(val x: FloatArray, val y: FloatArray) {
         val last = x.lastIndex
 
-        fun normalX(i: Int): Float = (y[(i - 1).coerceAtLeast(0)] - y[(i + 1).coerceAtMost(last)]) / tangentLength(i)
+        val normalX = FloatArray(x.size)
+        val normalY = FloatArray(y.size)
+        val progress = FloatArray(x.size) { it.toFloat() / last }
+        val envelope = FloatArray(x.size) { sin(progress[it] * PI.toFloat()).coerceAtLeast(0f) }
 
-        fun normalY(i: Int): Float = (x[(i + 1).coerceAtMost(last)] - x[(i - 1).coerceAtLeast(0)]) / tangentLength(i)
-
-        private fun tangentLength(i: Int): Float {
-            val lo = (i - 1).coerceAtLeast(0)
-            val hi = (i + 1).coerceAtMost(last)
-            val dx = x[hi] - x[lo]
-            val dy = y[hi] - y[lo]
-            return kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(.01f)
+        init {
+            for (i in x.indices) {
+                val lo = (i - 1).coerceAtLeast(0)
+                val hi = (i + 1).coerceAtMost(last)
+                val dx = x[hi] - x[lo]
+                val dy = y[hi] - y[lo]
+                val length = kotlin.math.sqrt(dx * dx + dy * dy).coerceAtLeast(.01f)
+                normalX[i] = -dy / length
+                normalY[i] = dx / length
+            }
         }
     }
 
@@ -148,13 +153,13 @@ internal class StarrySky {
             0x6aafce, 0x4890bc, 0x3476aa, 0x285790, 0x1d427b, 0x18376d)
 
             for (band in blue.indices) for (i in 0..flow.last) {
-                val u = i.toFloat() / flow.last
+                val u = flow.progress[i]
                 val taper = if (lower) .51f else (1f - .70f * u * u)
-                val bend = if (lower) 0f else (sin(u * 7.8f - phase) * sin(u * PI.toFloat()) * 2.5f)
+                val bend = if (lower) 0f else (sin(u * 7.8f - phase) * flow.envelope[i] * 2.5f)
                 val off = (band - 5f) * 1.16f * taper + bend
                 val wobble = .24f * sin(i * .15f + band * 1.72f)
-                val x = (flow.x[i] + flow.normalX(i) * (off + wobble)).roundToInt()
-                val y = (flow.y[i] + flow.normalY(i) * (off + wobble)).roundToInt()
+                val x = (flow.x[i] + flow.normalX[i] * (off + wobble)).roundToInt()
+                val y = (flow.y[i] + flow.normalY[i] * (off + wobble)).roundToInt()
                 val streak = (i + band * 11) % 31
                 val c = if (!lower && band in 4..6 && streak in 0..5) 0x8bc5d6 else blue[band]
                 val a = if (lower) (40 + 80 * sin(u * PI).toFloat()).roundToInt() else if (streak < 25) 239 else 174
@@ -178,7 +183,7 @@ internal class StarrySky {
         canvas.drawBitmap(brushFrames[current], 0f, 0f, paint)
         paint.alpha = (255f * strength * blend).roundToInt()
         if (paint.alpha > 0) canvas.drawBitmap(brushFrames[next], 0f, 0f, paint)
-        shimmer(canvas, hero, strength, time, .22f, 4, cadence * 2f * PI.toFloat() / brushFrames.size)
+        shimmer(canvas, hero, strength, time, .22f, 4, cadence * 2f * PI.toFloat() / brushFrames.size, deform = true)
         shimmer(canvas, horizon, strength * .52f, time + 1.1f, .16f, 3)
         for (star in stars) {
             if (star.r == 10) continue
@@ -199,16 +204,16 @@ internal class StarrySky {
     }
 
     // Highlights travel along the brush, not across the whole sky at once.
-    private fun shimmer(canvas: Canvas, flow: Flow, strength: Float, time: Float, speed: Float, pulses: Int, phase: Float? = null) {
+    private fun shimmer(canvas: Canvas, flow: Flow, strength: Float, time: Float, speed: Float, pulses: Int, phase: Float = 0f, deform: Boolean = false) {
         for (i in 0..flow.last step 2) {
-            val u = i.toFloat() / flow.last
-            val envelope = sin(u * PI.toFloat()).coerceAtLeast(0f)
+            val u = flow.progress[i]
+            val envelope = flow.envelope[i]
             val wave = (cos((u * pulses - time * speed) * 2f * PI.toFloat()) - .38f).coerceAtLeast(0f)
             val a = (wave * wave * envelope * strength * 223f).roundToInt()
             if (a <= 0) continue
-            val bend = if (phase == null) 0f else sin(u * 7.8f - phase) * envelope * 2.5f
-            val x = (flow.x[i] + flow.normalX(i) * bend).roundToInt().toFloat()
-            val y = (flow.y[i] + flow.normalY(i) * bend).roundToInt().toFloat()
+            val bend = if (deform) sin(u * 7.8f - phase) * envelope * 2.5f else 0f
+            val x = (flow.x[i] + flow.normalX[i] * bend).roundToInt().toFloat()
+            val y = (flow.y[i] + flow.normalY[i] * bend).roundToInt().toFloat()
             paint.color = (a shl 24) or 0x9cdbec
             canvas.drawRect(x, y, x + 2f, y + 1f, paint)
             paint.color = ((a / 2) shl 24) or 0x67aecf

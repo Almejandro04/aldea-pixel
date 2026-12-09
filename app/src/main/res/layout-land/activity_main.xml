@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:id="@+id/main" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="#140F25" android:orientation="vertical">
+    <androidx.appcompat.widget.Toolbar android:id="@+id/toolbar"
+        android:layout_width="match_parent" android:layout_height="?attr/actionBarSize"
+        android:background="#140F25" android:theme="@style/ThemeOverlay.AppCompat.Dark.ActionBar"
+        app:popupTheme="@style/ThemeOverlay.AppCompat.Light" app:title="@string/app_name" app:titleTextColor="#FBEDFF" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:orientation="horizontal">
+        <com.example.menu2.VillageView android:id="@+id/village"
+            android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+            android:importantForAccessibility="yes" android:focusable="true"
+            android:contentDescription="@string/sky_scene_label" />
+        <ScrollView android:layout_width="220dp" android:layout_height="match_parent"
+            android:background="#1C162C" android:fillViewport="true">
+            <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:orientation="vertical" android:gravity="center_vertical"
+                android:paddingStart="16dp" android:paddingEnd="16dp"
+                android:paddingTop="12dp" android:paddingBottom="12dp">
+                <TextView android:id="@+id/phase" android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:textColor="#FFB7DB" android:textStyle="bold" android:textSize="14sp"
+                    android:accessibilityLiveRegion="polite" />
+                <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+                    android:layout_marginTop="3dp" android:layout_marginBottom="8dp"
+                    android:text="@string/hint" android:textColor="#DDD0EB" android:textSize="13sp" />
+                <Button android:id="@+id/time_button" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:minHeight="48dp"
+                    android:text="@string/clock" android:textColor="#260D24" android:backgroundTint="#FFC0DF" />
+                <Button android:id="@+id/house_button" android:layout_width="match_parent"
+                    android:layout_height="wrap_content" android:minHeight="48dp"
+                    android:text="@string/houses" android:textColor="#FBEDFF" android:backgroundTint="#42324F" />
+            </LinearLayout>
+        </ScrollView>
+    </LinearLayout>
+</LinearLayout>

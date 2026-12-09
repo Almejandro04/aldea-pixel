@@ -22,8 +22,15 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     private data class Trip(val start: Float, val visit: Boolean)
     private val homes = listOf(House(32,158,0xb54766,0xff8a70), House(148,158,0x438389,0x75bfff), House(90,126,0x8060ac,0xffc078))
     private val paint = Paint().apply { isFilterBitmap = false }
+    private val skylineX = intArrayOf(0,20,36,57,77,99,119,145,164,180)
+    private val skylineY = intArrayOf(99,80,97,74,94,79,102,82,100,88)
     private val board = Bitmap.createBitmap(180,224,Bitmap.Config.ARGB_8888)
     private val world = Canvas(board)
+    private val boardBounds = RectF()
+    private var upperFrame: Shader? = null
+    private var lowerFrame: Shader? = null
+    private var upperFrameColor = -1
+    private var lowerFrameColor = -1
     private val palettes = arrayOf(
         intArrayOf(0x73b7d7,0xe6e6d9,0x8197a8,0x536e7d,0x426b5f,0x73936c,0xcbb99a),
         intArrayOf(0x8b7098,0xf0a09b,0xa584a0,0x725f7c,0x655373,0x987989,0xb998a2),
@@ -61,6 +68,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     var openHouse: (Int) -> Unit = {}
     var onPeriod: (Period) -> Unit = {}
 
+    private var gestureTap = false
     private val gestures = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent) = true
         override fun onLongPress(e: MotionEvent) {
@@ -72,7 +80,10 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
                 openHouse(i)
             }
         }
-        override fun onSingleTapUp(e: MotionEvent) = performClick()
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            gestureTap = true
+            return true
+        }
     })
 
     override fun onTouchEvent(e: MotionEvent): Boolean {
@@ -114,13 +125,30 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
                 invalidate()
             }
         }
+        gestureTap = false
         gestures.onTouchEvent(e)
+        if (gestureTap) performClick()
         return true
     }
     override fun performClick(): Boolean { super.performClick(); return true }
 
-    private fun inSky(x: Float, y: Float) = x >= 0f && x < 180f && y >= 0f && y < 83f &&
-        (x < 66f || x > 114f || y < 81f)
+    private fun inSky(x: Float, y: Float): Boolean {
+        if (x < 0f || x >= 180f || y < 0f || y >= 83f) return false
+        for (i in 1 until skylineX.size) if (x < skylineX[i]) {
+            val u = (x-skylineX[i-1]) / (skylineX[i]-skylineX[i-1])
+            return y < skylineY[i-1] + (skylineY[i]-skylineY[i-1])*u
+        }
+        return false
+    }
+
+    internal fun previewSky(): Boolean {
+        if (paused || skyPointer != MotionEvent.INVALID_POINTER_ID) return false
+        val eventTime = android.os.SystemClock.uptimeMillis()
+        skyPress.begin(eventTime)
+        skyPress.release(eventTime)
+        invalidate()
+        return true
+    }
 
     private fun clearSkyPress() {
         skyPointer = MotionEvent.INVALID_POINTER_ID
@@ -148,8 +176,6 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         fromDusk = amount(Period.AFTERNOON, fromDusk)
         period = value
         transition = if (paused) 1f else 0f
-        light.fill(0)
-        trips.fill(null)
         onPeriod(period)
         invalidate()
     }
@@ -174,7 +200,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             if (starts != null && visits != null && starts.size == trips.size && visits.size == trips.size) {
                 for (i in trips.indices) {
                     val start=starts[i]
-                    trips[i]=if (start.isFinite() && start <= now && now-start < 3.5f) Trip(start,visits[i]) else null
+                    trips[i]=if (start.isFinite() && start >= 0f && start <= now) Trip(start,visits[i]) else null
                 }
             }
             paused=bundle.getBoolean("paused")
@@ -307,6 +333,16 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         return Bitmap.createBitmap(pixels, top * w + left, w, right - left + 1, bottom - top + 1, Bitmap.Config.ARGB_8888)
     }
 
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        scale = min(w / 180f, h / 224f).coerceAtLeast(.01f)
+        ox = (w - 180 * scale) / 2f
+        oy = (h - 224 * scale) / 2f
+        boardBounds.set(ox,oy,ox+180*scale,oy+224*scale)
+        upperFrame = null
+        lowerFrame = null
+    }
+
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)
         val tick=android.os.SystemClock.uptimeMillis()
@@ -379,9 +415,6 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             rect(s.x-1,s.y,3,1,0xf2c8dc,a)
             rect(s.x,s.y-1,1,3,0xffe5d7,a)
         }
-        scale=min(width/180f,height/224f).coerceAtLeast(.01f)
-        ox=(width-180*scale)/2f
-        oy=(height-224*scale)/2f
         val frameSky = when (period) {
             Period.NIGHT -> mix(p[0], 0x081231, skyStrength * n)
             Period.AFTERNOON -> mix(p[0], 0x392541, skyStrength * d * (90f / 255f))
@@ -391,20 +424,32 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         canvas.drawColor(0xff140f25.toInt())
         if (oy > 0) {
             paint.color = Color.WHITE
-            paint.shader = LinearGradient(0f, 0f, 0f, oy,
-                intArrayOf(0xff000000.toInt() or frameEdge, 0xff000000.toInt() or frameSky), null, Shader.TileMode.CLAMP)
+            if (upperFrameColor != frameSky || upperFrame == null) updateUpperFrame(frameSky,frameEdge)
+            paint.shader = upperFrame
             canvas.drawRect(ox, 0f, ox+180*scale, oy+1f, paint)
             val bottom = oy+224*scale
             if (height > bottom) {
-                paint.shader = LinearGradient(0f, bottom, 0f, height.toFloat(),
-                    intArrayOf(0xff000000.toInt() or p[3], 0xff000000.toInt() or frameEdge), null, Shader.TileMode.CLAMP)
+                if (lowerFrameColor != p[3] || lowerFrame == null) updateLowerFrame(bottom,p[3],frameEdge)
+                paint.shader = lowerFrame
                 canvas.drawRect(ox, bottom-1f, ox+180*scale, height.toFloat(), paint)
             }
             paint.shader = null
         }
         paint.color=Color.WHITE
-        canvas.drawBitmap(board,null,RectF(ox,oy,ox+180*scale,oy+224*scale),paint)
+        canvas.drawBitmap(board,null,boardBounds,paint)
         if(!paused&&isShown) postInvalidateDelayed(24L)
+    }
+
+    private fun updateUpperFrame(color: Int, edge: Int) {
+        upperFrameColor = color
+        upperFrame = LinearGradient(0f,0f,0f,oy,
+            0xff000000.toInt() or edge, 0xff000000.toInt() or color, Shader.TileMode.CLAMP)
+    }
+
+    private fun updateLowerFrame(bottom: Float, color: Int, edge: Int) {
+        lowerFrameColor = color
+        lowerFrame = LinearGradient(0f,bottom,0f,height.toFloat(),
+            0xff000000.toInt() or color, 0xff000000.toInt() or edge, Shader.TileMode.CLAMP)
     }
 
     private fun drawCloudBank(t:Float,d:Float,n:Float) {
@@ -787,19 +832,27 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
 
     private fun drawWalker(i:Int,t:Float){
         val h=homes[i]
-        val trip=trips[i]
+        var trip=trips[i]
+        val onset=if(period==Period.NIGHT)5f else 2f
+        if (trip != null && trip.visit && t >= trip.start + 3.5f) {
+            // A completed visit stays indoors until the next complete routine can begin.
+            val phaseOffset=i*5f
+            val phaseAtEnd=trip.start+3.5f+phaseOffset-onset
+            val nextStart=(floor(phaseAtEnd/22f)+1f)*22f+onset-phaseOffset
+            if (t < nextStart) return
+            trips[i]=null
+            trip=null
+        }
         val f:Float
         val path:List<Pair<Float,Float>>
         var moving=false
         if(trip!=null) {
             f=((t-trip.start)/3.5f).coerceIn(0f,1f)
-            if(trip.visit&&f>=1f)return
             path=if(trip.visit) routePoints(i,(i+1)%3)
                 else listOf(h.x.toFloat() to (h.y+1f),h.x.toFloat() to (h.y+7f),(h.x+12f) to (h.y+12f))
             moving=f<1f
         }else{
             val phase=(t+i*5f)%22
-            val onset=if(period==Period.NIGHT)5f else 2f
             if(phase<onset||phase>=onset+9f)return
             f=(phase-onset)/9f
             path=if(period==Period.NIGHT) routePoints((i+1)%3,i) else routePoints(i,(i+1)%3)
