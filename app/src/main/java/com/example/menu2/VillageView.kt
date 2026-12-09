@@ -26,6 +26,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     private val skylineY = intArrayOf(99,80,97,74,94,79,102,82,100,88)
     private val board = Bitmap.createBitmap(180,224,Bitmap.Config.ARGB_8888)
     private val world = Canvas(board)
+    private val atmosphere = VillageAtmosphere()
     private val boardBounds = RectF()
     private var upperFrame: Shader? = null
     private var lowerFrame: Shader? = null
@@ -355,7 +356,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         val n=amount(Period.NIGHT,fromNight)
         val d=amount(Period.AFTERNOON,fromDusk)
         val t=now
-        for(y in 0..111) rect(0,y,180,1,mix(p[0],p[1],ease((y/91f).coerceAtMost(1f))))
+        atmosphere.sky(world,t,d,n)
         if(n>0.01f){
             for((x,y,k) in stars){
                 val a=((.62f+.24f*sin(t*.55f+k*11))*n*210).toInt()
@@ -396,8 +397,9 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
                 Period.NIGHT -> starrySky.draw(world, skyStrength * n, time)
             }
         }
-        drawMountains(p,n,d)
+        atmosphere.mountains(world,t,d,n)
         drawGround(p,n)
+        atmosphere.ground(world,d,n)
         drawTerrace(p,n)
         drawForest(p,n)
         drawPlaza(p,n)
@@ -409,16 +411,18 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         drawLamp(114,177,n)
         drawFountain(n,t)
         for(i in homes.indices) drawWalker(i,t)
+        atmosphere.motes(world,t,d,n)
         while(trails.firstOrNull()?.let { t-it.start>1.5f }==true) trails.removeFirst()
         for(s in trails){
             val a=((1f-(t-s.start)/1.5f)*210).toInt()
             rect(s.x-1,s.y,3,1,0xf2c8dc,a)
             rect(s.x,s.y-1,1,3,0xffe5d7,a)
         }
+        val skyTop = atmosphere.top(d,n)
         val frameSky = when (period) {
-            Period.NIGHT -> mix(p[0], 0x081231, skyStrength * n)
-            Period.AFTERNOON -> mix(p[0], 0x392541, skyStrength * d * (90f / 255f))
-            Period.MORNING -> p[0]
+            Period.NIGHT -> mix(skyTop, 0x081231, skyStrength * n)
+            Period.AFTERNOON -> mix(skyTop, 0x392541, skyStrength * d * (90f / 255f))
+            Period.MORNING -> skyTop
         }
         val frameEdge = 0x140f25
         canvas.drawColor(0xff140f25.toInt())
@@ -465,43 +469,6 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         for((i,c) in near.withIndex()) {
             val x=((c.first-t*(.28f+i*.05f)+220f+drag*.55f)%220f).toInt()-28
             cloud(x,c.second,c.third,fill,shade,highlight,(103-24*n).toInt())
-        }
-    }
-
-    private fun drawMountains(p:IntArray,n:Float,d:Float) {
-        val far=mix(p[2],0x1a303b,n*.35f)
-        val near=mix(p[3],0x142a35,n*.32f)
-        polygon(far,255,0 to 115,0 to 99,20 to 80,36 to 97,57 to 74,77 to 94,99 to 79,119 to 102,145 to 82,164 to 100,180 to 88,180 to 124,0 to 124)
-        polygon(mix(far,0xf0c6a9,d*.24f),255,20 to 80,36 to 97,57 to 74,48 to 94)
-        polygon(mix(far,0x9aabc0,.28f),255,36 to 97,48 to 94,57 to 74,55 to 92)
-        polygon(mix(far,0xdcb5b0,d*.19f),255,57 to 74,77 to 94,99 to 79,89 to 99)
-        polygon(mix(far,0xa0b0bd,.24f),255,77 to 94,89 to 99,99 to 79,101 to 100)
-        polygon(mix(far,0x9aa0b4,.28f),255,119 to 102,145 to 82,164 to 100,153 to 102)
-        polygon(near,255,0 to 117,0 to 108,24 to 94,43 to 111,68 to 92,88 to 108,110 to 90,132 to 111,154 to 96,180 to 112,180 to 126,0 to 126)
-        polygon(mix(near,0xc3a3a5,d*.18f),255,24 to 94,43 to 111,68 to 92,56 to 110)
-        polygon(mix(near,0x516a7a,.32f),255,43 to 111,56 to 110,68 to 92,67 to 112)
-        polygon(mix(near,0x8d91aa,.27f),255,88 to 108,110 to 90,132 to 111,118 to 111)
-        polygon(mix(near,0x506879,.28f),255,110 to 90,118 to 111,132 to 111)
-        polygon(mix(near,0xb998a2,d*.16f),255,132 to 111,154 to 96,180 to 112,164 to 112)
-
-        val farVein=mix(far,0xd7c6af,.23f)
-        val nearVein=mix(near,0xcab9a6,.2f)
-        pathLine(listOf(26f to 88f,31f to 92f,34f to 99f,40f to 104f),farVein,1f)
-        pathLine(listOf(64f to 82f,70f to 88f,72f to 96f,79f to 100f),farVein,1f)
-        pathLine(listOf(139f to 93f,145f to 99f,151f to 103f),farVein,1f)
-        pathLine(listOf(31f to 101f,37f to 106f,39f to 112f),nearVein,1f)
-        pathLine(listOf(94f to 102f,101f to 108f,105f to 115f),nearVein,1f)
-        pathLine(listOf(145f to 105f,151f to 110f,157f to 114f),nearVein,1f)
-
-        val pine=mix(p[3],0x18323b,n*.22f)
-        for((x,height) in listOf(4 to 7,14 to 5,22 to 8,158 to 6,169 to 9,178 to 5)) {
-            val base=116
-            rect(x-1,base-height/3,2,height/3+2,mix(pine,0x514b49,.3f))
-            for(level in 0..2) {
-                val y=base-height+level*(height/3)
-                val width=2+level*2
-                polygon(mix(pine,0x6a8a78,.12f),255,(x-width) to (y+2),(x) to y,(x+width) to (y+2),(x+width-1) to (y+4),(x-width+1) to (y+4))
-            }
         }
     }
 
