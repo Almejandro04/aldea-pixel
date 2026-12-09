@@ -1,0 +1,108 @@
+package com.example.menu2
+
+import android.os.Bundle
+import android.view.ContextMenu
+import android.view.Menu
+import android.view.MenuItem
+import android.view.View
+import android.widget.TextView
+import androidx.activity.enableEdgeToEdge
+import androidx.appcompat.app.AlertDialog
+import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.PopupMenu
+import androidx.appcompat.widget.Toolbar
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+
+class MainActivity : AppCompatActivity() {
+    private lateinit var scene: VillageView
+    private lateinit var timeButton: View
+    private lateinit var phase: TextView
+    private var selectedHouse = 0
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContentView(R.layout.activity_main)
+        WindowCompat.getInsetsController(window, window.decorView).isAppearanceLightStatusBars = false
+        ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main)) { v, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+            insets
+        }
+        setSupportActionBar(findViewById<Toolbar>(R.id.toolbar))
+        scene = findViewById(R.id.village)
+        timeButton = findViewById(R.id.time_button)
+        phase = findViewById(R.id.phase)
+        registerForContextMenu(scene)
+        scene.openHouse = { house -> selectedHouse = house; scene.showContextMenu() }
+        scene.onPeriod = { phase.setText(it.label) }
+        timeButton.setOnClickListener { openClock(it) }
+        findViewById<View>(R.id.house_button).setOnClickListener {
+            AlertDialog.Builder(this).setTitle(R.string.choose_house)
+                .setItems(R.array.house_names) { _, which -> selectedHouse = which; scene.showContextMenu() }
+                .show()
+        }
+        scene.restoreState(savedInstanceState)
+    }
+
+    private fun openClock(anchor: View) {
+        PopupMenu(this, anchor).apply {
+            menuInflater.inflate(R.menu.sky_menu, menu)
+            menu.findItem(scene.period.menuId).isChecked = true
+            setOnMenuItemClickListener { item ->
+                Period.entries.firstOrNull { it.menuId == item.itemId }?.let {
+                    scene.setPeriod(it)
+                    true
+                } ?: false
+            }
+        }.show()
+    }
+
+    override fun onCreateContextMenu(menu: ContextMenu, v: View, info: ContextMenu.ContextMenuInfo?) {
+        super.onCreateContextMenu(menu, v, info)
+        menu.setHeaderTitle(resources.getStringArray(R.array.house_names)[selectedHouse])
+        menuInflater.inflate(R.menu.house_menu, menu)
+        menu.findItem(R.id.house_light).setTitle(if (scene.isLit(selectedHouse)) R.string.light_off else R.string.light_on)
+    }
+
+    override fun onContextItemSelected(item: MenuItem): Boolean {
+        when (item.itemId) {
+            R.id.house_out -> scene.sendAnimal(selectedHouse, false)
+            R.id.house_visit -> scene.sendAnimal(selectedHouse, true)
+            R.id.house_light -> scene.toggleLight(selectedHouse)
+            else -> return super.onContextItemSelected(item)
+        }
+        return true
+    }
+
+    override fun onCreateOptionsMenu(menu: Menu): Boolean {
+        menuInflater.inflate(R.menu.main_menu, menu)
+        return true
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean = when (item.itemId) {
+        R.id.menu_help -> {
+            AlertDialog.Builder(this).setTitle(R.string.help).setMessage(R.string.help_body)
+                .setPositiveButton(android.R.string.ok, null).show()
+            true
+        }
+        R.id.menu_motion -> {
+            scene.paused = !scene.paused
+            item.setTitle(if (scene.paused) R.string.resume_motion else R.string.pause_motion)
+            true
+        }
+        else -> super.onOptionsItemSelected(item)
+    }
+
+    override fun onPrepareOptionsMenu(menu: Menu): Boolean {
+        menu.findItem(R.id.menu_motion)?.setTitle(if (scene.paused) R.string.resume_motion else R.string.pause_motion)
+        return super.onPrepareOptionsMenu(menu)
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        scene.saveState(outState)
+        super.onSaveInstanceState(outState)
+    }
+}
