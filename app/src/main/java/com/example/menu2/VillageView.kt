@@ -44,6 +44,8 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     private val atmosphere = VillageAtmosphere()
     private val lighting = VillageLighting()
     private val boardBounds = RectF()
+    private var sideFrame: Shader? = null
+    private var sideFrameColor = -1
     private var upperFrame: Shader? = null
     private var lowerFrame: Shader? = null
     private var upperFrameColor = -1
@@ -372,6 +374,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         boardBounds.set(ox,oy,ox+180*scale,oy+224*scale)
         upperFrame = null
         lowerFrame = null
+        sideFrame = null
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -430,6 +433,15 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         }
         val frameEdge = 0x140f25
         canvas.drawColor(0xff140f25.toInt())
+        if (ox > 0f) {
+            // Ambient sidelight belongs to the frame, not the touchable sky.
+            val accent = mix(p[2],frameSky,.40f)
+            if(sideFrameColor!=accent || sideFrame==null) updateSideFrame(accent,frameEdge)
+            paint.color=Color.WHITE
+            paint.shader=sideFrame
+            canvas.drawRect(0f,0f,width.toFloat(),height.toFloat(),paint)
+            paint.shader=null
+        }
         if (oy > 0) {
             paint.color = Color.WHITE
             if (upperFrameColor != frameSky || upperFrame == null) updateUpperFrame(frameSky,frameEdge)
@@ -493,6 +505,17 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             rect(sx-7,sy+4,15,1,duskBand,((1-n)*(62+61*d)).toInt())
             rect(sx-5,sy+7,11,1,duskBand,((1-n)*(89+71*d)).toInt())
         }
+    }
+
+    private fun updateSideFrame(accent: Int, edge: Int) {
+        sideFrameColor=accent
+        val radius=max(width*.48f,height*.58f).coerceAtLeast(1f)
+        sideFrame=RadialGradient(width*.5f,height*.53f,radius,
+            intArrayOf(
+                mix(edge,accent,.63f) or 0xff000000.toInt(),
+                mix(edge,accent,.31f) or 0xff000000.toInt(),
+                edge or 0xff000000.toInt()
+            ),floatArrayOf(0f,.51f,1f),Shader.TileMode.CLAMP)
     }
 
     private fun updateUpperFrame(color: Int, edge: Int) {
