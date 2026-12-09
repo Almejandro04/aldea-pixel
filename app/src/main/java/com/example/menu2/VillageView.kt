@@ -27,6 +27,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     private val board = Bitmap.createBitmap(180,224,Bitmap.Config.ARGB_8888)
     private val world = Canvas(board)
     private val atmosphere = VillageAtmosphere()
+    private val lighting = VillageLighting()
     private val boardBounds = RectF()
     private var upperFrame: Shader? = null
     private var lowerFrame: Shader? = null
@@ -401,15 +402,16 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         drawGround(p,n)
         atmosphere.ground(world,d,n)
         drawTerrace(p,n)
-        drawForest(p,n)
+        drawForest(n,d,t)
         drawPlaza(p,n)
         drawRoads(p)
         drawStairTreads(p,n)
         drawPlazaReflections(n,t)
+        lighting.ground(world,t,n,d)
         for(i in listOf(2,0,1)) drawHouse(i,n,d)
         drawLamp(66,177,n)
         drawLamp(114,177,n)
-        drawFountain(n,t)
+        drawFountain(n,d,t)
         for(i in homes.indices) drawWalker(i,t)
         atmosphere.motes(world,t,d,n)
         while(trails.firstOrNull()?.let { t-it.start>1.5f }==true) trails.removeFirst()
@@ -518,11 +520,11 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         }
     }
 
-    private fun drawForest(p:IntArray,n:Float) {
+    private fun drawForest(n:Float,d:Float,t:Float) {
         val trunk=mix(0x624b49,0x293f47,n*.58f)
-        val low=mix(p[5],0x21484d,n*.35f)
-        val mid=mix(0x52785e,0x265554,n*.72f)
-        val high=mix(0x78966b,0x3e746b,n*.6f)
+        val low=mix(mix(0x294e44,0x503b50,d),0x173a48,n)
+        val mid=mix(mix(0x4c7655,0x805763,d),0x28545a,n)
+        val high=mix(mix(0x82a066,0xba816d,d),0x47787a,n)
         val trees=listOf(
             Triple(7,145,1),Triple(19,125,0),Triple(13,177,0),Triple(24,202,0),
             Triple(174,142,1),Triple(161,123,0),Triple(168,181,0),Triple(156,204,0)
@@ -546,7 +548,27 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             ellipse(x+7*s,y-3*s,3*s,3*s,mix(high,0xa3a779,.2f))
             rect(x-6*s,y-4*s,3*s,2*s,mix(high,0xa3a779,.22f),(95+35*n).toInt())
             rect(x+2*s,y-10*s,3*s,2*s,mix(high,0xb3a67a,.18f),(85+30*n).toInt())
-            val leafGlow=mix(high,0xb7c997,(1f-n)*.44f)
+            val leafGlow=mix(high,mix(0xcad087,0xffc495,d),(1f-n)*.64f)
+            val deepLeaf=mix(low,mid,.58f)
+            rect(x-9*s,y-5*s,4*s,2*s,mid)
+            rect(x-7*s,y-8*s,4*s,2*s,high)
+            rect(x-5*s,y-11*s,5*s,2*s,high)
+            rect(x-4*s,y-12*s,3*s,s,leafGlow,146)
+            rect(x,y-13*s,4*s,s,high)
+            rect(x+4*s,y-8*s,5*s,2*s,high)
+            rect(x+7*s,y-6*s,3*s,2*s,mix(high,mid,.38f))
+            rect(x+4*s,y+1*s,4*s,2*s,deepLeaf)
+            rect(x-7*s,y+2*s,5*s,2*s,deepLeaf)
+            rect(x-2*s,y-4*s,3*s,s,leafGlow,130)
+            rect(x+4*s,y-5*s,3*s,s,leafGlow,125)
+            rect(x-7*s,y-7*s,2*s,s,leafGlow,177)
+            rect(x-4*s,y-2*s,2*s,s,deepLeaf,181)
+            rect(x+3*s,y-2*s,3*s,s,deepLeaf,161)
+            val shimmer=((.5f+.5f*sin(t*.66f+x))*72*(1-n*.44f)).toInt()
+            rect(x-3*s,y-11*s,2*s,s,leafGlow,shimmer)
+            rect(x+4*s,y-7*s,s,s,leafGlow,shimmer/2)
+            rect(x-2*s,y+8*s,s,5*s,mix(trunk,0xc98f66,.35f))
+            rect(x+s,y+11*s,s,4*s,mix(trunk,0x283446,.35f))
             val leafShadow=mix(mid,0x153e46,.42f)
             for((dx,dy) in listOf(-7 to -6,-4 to -10,-1 to -12,2 to -10,5 to -7,7 to -5)) {
                 rect(x+dx*s,y+dy*s,2*s,s,leafGlow,178)
@@ -569,6 +591,19 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         polygon(mix(0x242033,base,.4f),255,51 to 151,129 to 151,139 to 163,139 to 190,128 to 204,52 to 204,41 to 190,41 to 163)
         polygon(rim,255,51 to 151,129 to 151,137 to 164,137 to 189,127 to 201,53 to 201,43 to 189,43 to 164)
         polygon(base,255,53 to 154,127 to 154,134 to 165,134 to 188,125 to 197,55 to 197,46 to 188,46 to 165)
+        val tileShade=mix(base,0x342f49,.27f)
+        val tileLip=mix(base,0xfad8b1,.23f)
+        for (row in 0..5) {
+            val y=158+row*6
+            val start=if(row==0||row==5) 54 else 48
+            val end=180-start
+            val shift=(row%2)*4
+            for (x in start+shift until end-6 step 8) {
+                rect(x,y,6,1,tileLip,96)
+                rect(x+6,y+1,1,3,tileShade,112)
+                if((x+row)%3==0) rect(x+2,y+3,2,1,tileLip,57)
+            }
+        }
         rect(55,154,70,1,mix(rim,0xf1d3ae,.24f))
         rect(54,198,72,1,mix(base,0x211f36,.28f))
         for((x,y,w) in listOf(Triple(63,163,16),Triple(101,163,16),Triple(56,185,20),Triple(104,185,20),Triple(70,192,14),Triple(96,192,14))) {
@@ -677,13 +712,26 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             rect(x-2,y-30,4,4,mix(0x68758b,0xffd49a,lit))
             glow(x,y-28,8,0xffbd76,(49*lit).toInt())
         }
-        rect(x-16,y-20,32,1,mix(wall,0xf1d2a9,.32f))
+        val facing=mix(wall,0xffd3a6,.29f+.16f*d)
+        val weathered=mix(wall,trim,.38f)
+        for (row in 0..3) {
+            val yy=y-21+row*5
+            rect(x-16,yy,31,1,weathered,113)
+            rect(x-16+(row%2)*3,yy+1,10,1,facing,102)
+            rect(x+6-(row%2)*3,yy+1,9,1,facing,82)
+        }
+        rect(x-17,y-20,1,14,facing)
+        rect(x+11,y-20,1,14,weathered)
+        rect(x-16,y-20,32,1,facing)
         for(wx in listOf(x-13,x+7)) {
             rect(wx-1,y-17,8,9,0x282537)
             rect(wx,y-16,6,7,mix(0x66758a,0xffd49a,lit))
             rect(wx+2,y-16,1,7,mix(0x393647,0x8a6054,lit))
             rect(wx,y-13,6,1,mix(0x393647,0x8a6054,lit))
             rect(wx-2,y-18,10,1,trim)
+            rect(wx-2,y-8,10,1,facing)
+            rect(wx+3,y-15,2,1,mix(0xabc5c8,0xffe6a8,lit),145)
+            rect(wx+4,y-14,1,1,mix(0x97b4ca,0xffd279,lit),119)
             glow(wx+3,y-12,9,0xffbd76,(77*lit).toInt())
         }
         rect(x-4,y-13,9,14,0x30273a)
@@ -704,7 +752,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         glow(x,y-26,15,h.neon,(73*lit).toInt())
     }
 
-    private fun drawFountain(n:Float,t:Float){
+    private fun drawFountain(n:Float,d:Float,t:Float){
         glow(90,177,25,0x77c9d1,(53*n).toInt())
         ellipse(90,184,19,6,0x393247)
         rect(76,181,28,4,0x776b70)
@@ -726,6 +774,15 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
             rect(96,176,5,1,0xf1c495,(65*n).toInt())
             rect(85,178,8,1,0x9cd6e0,((58+36*sin(t*1.3f))*n).toInt())
         }
+        val warmWater=mix(mix(0xaadbc8,0xffbc91,d),0x79bfd5,n)
+        for (i in 0..4) {
+            val step=(.5f+.5f*sin(t*1.3f-i*.46f))
+            val dx=4+i+(step*2).toInt()
+            val yy=171+i
+            rect(90-dx,yy,2+i/2,1,warmWater,(38+85*step).toInt())
+            rect(90+dx-2,yy+1,2+i/2,1,warmWater,(33+74*step).toInt())
+        }
+        rect(83,180,13,1,mix(0xcec0a3,0x71809a,n),166)
         rect(88,161,4,14,0x716a70)
         rect(86,160,8,2,0x9e8d83)
         rect(84,158,12,2,0x81787a)
