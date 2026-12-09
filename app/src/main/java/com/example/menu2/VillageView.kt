@@ -20,19 +20,20 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     private data class House(val x: Int, val y: Int, val roof: Int, val neon: Int)
     private data class Spark(val x: Int, val y: Int, val start: Float)
     private data class Trip(val start: Float, val visit: Boolean)
-    private val homes = listOf(House(40,143,0xb54766,0xff5bb0), House(138,141,0x438389,0x72ecff), House(90,110,0x8060ac,0xffbe79))
+    private val homes = listOf(House(32,158,0xb54766,0xff8a70), House(148,158,0x438389,0x75bfff), House(90,126,0x8060ac,0xffc078))
     private val paint = Paint().apply { isFilterBitmap = false }
     private val board = Bitmap.createBitmap(180,224,Bitmap.Config.ARGB_8888)
     private val world = Canvas(board)
     private val palettes = arrayOf(
-        intArrayOf(0x649dc9,0xf5e4be,0x6b9c8a,0x4d7967,0xb7aa81),
-        intArrayOf(0x503567,0xffad88,0x9a687e,0x62606a,0xb38576),
-        intArrayOf(0x130d28,0x43274f,0x332246,0x25273e,0x44364e))
+        intArrayOf(0x73b7d7,0xe6e6d9,0x8197a8,0x536e7d,0x426b5f,0x73936c,0xcbb99a),
+        intArrayOf(0x8b7098,0xf0a09b,0xa584a0,0x725f7c,0x655373,0x987989,0xb998a2),
+        intArrayOf(0x0b1e2b,0x133142,0x25424b,0x1b343f,0x203b40,0x31564f,0x4c5c60))
     private val rng = Random(27)
     private val stars = List(56) { Triple(rng.nextInt(180), rng.nextInt(83), rng.nextFloat()) }
-    private val grass = List(310) { Triple(rng.nextInt(180), rng.nextInt(94)+130, rng.nextInt(3)) }
     private val trails = ArrayDeque<Spark>()
     private val trips = arrayOfNulls<Trip>(3)
+    private val sprites = intArrayOf(R.drawable.animal_fox, R.drawable.animal_rabbit, R.drawable.animal_lion)
+        .map(::loadAnimalSprite)
     private val light = IntArray(3)
     private var from = palettes[0].copyOf()
     private var transition = 1f
@@ -41,7 +42,10 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     private var now = 0f
     private var frame = 0L
     private var drag = 0f
-    private var heldSky = false
+    private val skyPress = SkyPress()
+    private val solarSky by lazy { SolarSky() }
+    private val starrySky by lazy { StarrySky() }
+    private var skyPointer = MotionEvent.INVALID_POINTER_ID
     private var scale = 1f
     private var ox = 0f
     private var oy = 0f
@@ -50,7 +54,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     var paused = !android.animation.ValueAnimator.areAnimatorsEnabled()
         set(value) {
             field = value
-            if (value) { transition = 1f; trails.clear() }
+            if (value) { transition = 1f; trails.clear(); clearSkyPress() }
             frame = 0L
             invalidate()
         }
@@ -75,14 +79,38 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         val x = (e.x-ox)/scale
         val y = (e.y-oy)/scale
         when (e.actionMasked) {
-            MotionEvent.ACTION_DOWN -> heldSky = x in 0f..179f && y in 0f..83f
-            MotionEvent.ACTION_MOVE -> if (heldSky && y in 0f..84f && x in 0f..179f && !paused) {
-                if (period != Period.NIGHT) drag = (x-90f)*.50f
-                else {
-                    val last = trails.lastOrNull()
-                    if (last == null || hypot(x-last.x,y-last.y) >= 2f) trails.addLast(Spark(x.toInt(),y.toInt(),now))
-                    if (trails.size > 60) trails.removeFirst()
+            MotionEvent.ACTION_DOWN -> {
+                skyPointer = if (!paused && inSky(x, y)) e.getPointerId(0) else MotionEvent.INVALID_POINTER_ID
+                if (skyPointer != MotionEvent.INVALID_POINTER_ID) {
+                    skyPress.begin(e.eventTime)
+                    invalidate()
                 }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val i = e.findPointerIndex(skyPointer)
+                if (i >= 0 && !paused) {
+                    val px = (e.getX(i)-ox)/scale
+                    val py = (e.getY(i)-oy)/scale
+                    if (inSky(px, py)) {
+                        if (period != Period.NIGHT) drag = (px-90f)*.50f
+                        else {
+                            val last = trails.lastOrNull()
+                            if (last == null || hypot(px-last.x,py-last.y) >= 2f) trails.addLast(Spark(px.toInt(),py.toInt(),now))
+                            if (trails.size > 60) trails.removeFirst()
+                        }
+                    }
+                    invalidate()
+                }
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_POINTER_UP -> {
+                if (e.getPointerId(e.actionIndex) == skyPointer) {
+                    skyPress.release(e.eventTime)
+                    skyPointer = MotionEvent.INVALID_POINTER_ID
+                    invalidate()
+                }
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                clearSkyPress()
                 invalidate()
             }
         }
@@ -91,8 +119,30 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     }
     override fun performClick(): Boolean { super.performClick(); return true }
 
+    private fun inSky(x: Float, y: Float) = x >= 0f && x < 180f && y >= 0f && y < 83f &&
+        (x < 66f || x > 114f || y < 81f)
+
+    private fun clearSkyPress() {
+        skyPointer = MotionEvent.INVALID_POINTER_ID
+        skyPress.cancel()
+    }
+
+    override fun onDetachedFromWindow() {
+        clearSkyPress()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
+        super.onWindowFocusChanged(hasWindowFocus)
+        if (!hasWindowFocus) {
+            clearSkyPress()
+            invalidate()
+        }
+    }
+
     fun setPeriod(value: Period) {
         if (period == value) return
+        clearSkyPress()
         from = palette()
         fromNight = amount(Period.NIGHT, fromNight)
         fromDusk = amount(Period.AFTERNOON, fromDusk)
@@ -110,11 +160,23 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         bundle.putInt("period",period.ordinal)
         bundle.putIntArray("lights",light.copyOf())
         bundle.putBoolean("paused",paused)
+        bundle.putFloat("scene_now",now)
+        bundle.putFloatArray("scene_trip_starts",FloatArray(trips.size) { trips[it]?.start ?: Float.NaN })
+        bundle.putBooleanArray("scene_trip_visits",BooleanArray(trips.size) { trips[it]?.visit ?: false })
     }
     fun restoreState(bundle: Bundle?) {
         if (bundle != null) {
             period=Period.entries[bundle.getInt("period").coerceIn(0,2)]
             bundle.getIntArray("lights")?.takeIf { it.size == 3 }?.copyInto(light)
+            now=bundle.getFloat("scene_now",0f).takeIf { it.isFinite() && it >= 0f } ?: 0f
+            val starts=bundle.getFloatArray("scene_trip_starts")
+            val visits=bundle.getBooleanArray("scene_trip_visits")
+            if (starts != null && visits != null && starts.size == trips.size && visits.size == trips.size) {
+                for (i in trips.indices) {
+                    val start=starts[i]
+                    trips[i]=if (start.isFinite() && start <= now && now-start < 3.5f) Trip(start,visits[i]) else null
+                }
+            }
             paused=bundle.getBoolean("paused")
             from=palettes[period.ordinal].copyOf()
             transition=1f
@@ -128,8 +190,10 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         fun channel(s: Int) = (((a shr s) and 255)*(1f-f)+((b shr s) and 255)*f).roundToInt()
         return (channel(16) shl 16) or (channel(8) shl 8) or channel(0)
     }
-    private fun palette() = IntArray(5) { mix(from[it],palettes[period.ordinal][it],ease(transition)) }
+    private fun palette() = IntArray(7) { mix(from[it],palettes[period.ordinal][it],ease(transition)) }
     private fun rect(x:Int,y:Int,w:Int,h:Int,rgb:Int,a:Int=255) {
+        paint.shader=null
+        paint.style=Paint.Style.FILL
         paint.color=(a.coerceIn(0,255) shl 24) or rgb
         world.drawRect(x.toFloat(),y.toFloat(),(x+w).toFloat(),(y+h).toFloat(),paint)
     }
@@ -141,11 +205,106 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         world.drawCircle(x.toFloat(),y.toFloat(),r.toFloat(),paint)
         paint.shader=null
     }
-    private fun diamond(x:Int,y:Int,rx:Int,ry:Int,c:Int,a:Int=255) {
-        for(d in -ry..ry){val w=rx-rx*abs(d)/ry;rect(x-w,y+d,2*w+1,1,c,a)}
+    private fun ellipse(x:Int,y:Int,rx:Int,ry:Int,c:Int,a:Int=255) {
+        paint.shader=null
+        paint.style=Paint.Style.FILL
+        paint.color=(a.coerceIn(0,255) shl 24) or c
+        world.drawOval(RectF((x-rx).toFloat(),(y-ry).toFloat(),(x+rx+1).toFloat(),(y+ry+1).toFloat()),paint)
     }
-    private fun orb(x:Int,y:Int,r:Int,c:Int,a:Int) {
-        for(d in -r..r){val w=sqrt((r*r-d*d).toFloat()).toInt();rect(x-w,y+d,2*w+1,1,c,a)}
+    private fun polygon(c:Int,a:Int=255,vararg points:Pair<Int,Int>) {
+        if(points.size<3)return
+        val path=Path().apply {
+            moveTo(points[0].first.toFloat(),points[0].second.toFloat())
+            for(i in 1 until points.size) lineTo(points[i].first.toFloat(),points[i].second.toFloat())
+            close()
+        }
+        paint.shader=null
+        paint.style=Paint.Style.FILL
+        paint.color=(a.coerceIn(0,255) shl 24) or c
+        world.drawPath(path,paint)
+    }
+    private fun pathLine(points:List<Pair<Float,Float>>,c:Int,width:Float) {
+        if(points.size<2)return
+        val path=Path().apply {
+            moveTo(points[0].first,points[0].second)
+            for(i in 1 until points.size) lineTo(points[i].first,points[i].second)
+        }
+        paint.shader=null
+        paint.style=Paint.Style.STROKE
+        paint.strokeWidth=width
+        paint.strokeCap=Paint.Cap.SQUARE
+        paint.strokeJoin=Paint.Join.ROUND
+        paint.color=c
+        world.drawPath(path,paint)
+        paint.style=Paint.Style.FILL
+    }
+    private fun cloud(x:Int,y:Int,s:Int,fill:Int,shade:Int,highlight:Int,alpha:Int) {
+        rect(x+3*s,y+5*s,23*s,4*s,shade,alpha)
+        rect(x+6*s,y+2*s,7*s,5*s,shade,alpha)
+        rect(x+13*s,y,8*s,7*s,shade,alpha)
+        rect(x+20*s,y+3*s,7*s,4*s,shade,alpha)
+        rect(x+4*s,y+3*s,8*s,4*s,fill,alpha)
+        rect(x+11*s,y+1*s,10*s,6*s,fill,alpha)
+        rect(x+19*s,y+4*s,8*s,3*s,fill,alpha)
+        rect(x+7*s,y+2*s,5*s,2*s,highlight,(alpha*.82f).toInt())
+        rect(x+14*s,y+1*s,5*s,2*s,highlight,(alpha*.64f).toInt())
+    }
+    private fun loadAnimalSprite(id: Int): Bitmap {
+        val source = requireNotNull(BitmapFactory.decodeResource(resources, id, BitmapFactory.Options().apply {
+            inScaled = false
+        }))
+        val w = source.width
+        val h = source.height
+        val pixels = IntArray(w * h)
+        source.getPixels(pixels, 0, w, 0, 0, w, h)
+        val cleanDiagonalMatte = id == R.drawable.animal_fox || id == R.drawable.animal_lion
+        val matteFloor = if (cleanDiagonalMatte) 175 else 205
+        val seen = BooleanArray(pixels.size)
+        val queue = IntArray(pixels.size)
+        var tail = 0
+        fun visit(x: Int, y: Int) {
+            if (x !in 0 until w || y !in 0 until h) return
+            val i = y * w + x
+            if (seen[i]) return
+            seen[i] = true
+            val c = pixels[i]
+            // The source has a white matte plus neutral antialias pixels at its edge.
+            // Only the rabbit needs four-way reachability to preserve its pale fur.
+            val lo = minOf(Color.red(c), Color.green(c), Color.blue(c))
+            val hi = maxOf(Color.red(c), Color.green(c), Color.blue(c))
+            if (Color.alpha(c) == 0 || (lo >= matteFloor && hi - lo <= 32)) {
+                pixels[i] = Color.TRANSPARENT
+                queue[tail++] = i
+            }
+        }
+        for (x in 0 until w) { visit(x, 0); visit(x, h - 1) }
+        for (y in 0 until h) { visit(0, y); visit(w - 1, y) }
+        var head = 0
+        while (head < tail) {
+            val i = queue[head++]
+            val x = i % w
+            val y = i / w
+            visit(x - 1, y); visit(x + 1, y); visit(x, y - 1); visit(x, y + 1)
+            if (cleanDiagonalMatte) {
+                visit(x - 1, y - 1); visit(x + 1, y - 1)
+                visit(x - 1, y + 1); visit(x + 1, y + 1)
+            }
+        }
+        // Warm matte in the notch under the fox's hat survives neutral color keying.
+        // These coordinates apply only to the supplied fox artwork at its original size.
+        if (id == R.drawable.animal_fox && w == 108 && h == 157) {
+            for (x in 62..66) pixels[62 * w + x] = Color.TRANSPARENT
+        }
+        var left = w
+        var right = -1
+        var top = h
+        var bottom = -1
+        for (y in 0 until h) for (x in 0 until w) if (Color.alpha(pixels[y * w + x]) != 0) {
+            left = min(left, x); right = max(right, x)
+            top = min(top, y); bottom = max(bottom, y)
+        }
+        if (right < left || bottom < top) return source
+        return Bitmap.createBitmap(pixels, top * w + left, w, right - left + 1, bottom - top + 1, Bitmap.Config.ARGB_8888)
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -160,92 +319,86 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         val n=amount(Period.NIGHT,fromNight)
         val d=amount(Period.AFTERNOON,fromDusk)
         val t=now
-        for(y in 0..223) rect(0,y,180,1,mix(p[0],p[1],(y/117f).coerceAtMost(1f)))
-        if(n>0f){
+        for(y in 0..111) rect(0,y,180,1,mix(p[0],p[1],ease((y/91f).coerceAtMost(1f))))
+        if(n>0.01f){
             for((x,y,k) in stars){
-                val a=((.52f+.35f*sin(t*1.7f+k*21))*n*255).toInt()
-                rect(x,y,1,1,0xffdcf6,a)
-                if(k>.94f){rect(x-1,y,3,1,0xffdcf6,a/2);rect(x,y-1,1,3,0xffdcf6,a/2)}
+                val a=((.62f+.24f*sin(t*.55f+k*11))*n*210).toInt()
+                rect(x,y,1,1,0xc5d5ed,a)
+                if(k>.94f){rect(x-1,y,3,1,0xc5d5ed,a/2);rect(x,y-1,1,3,0xc5d5ed,a/2)}
             }
-            glow(133,35,26,0xe890ff,(80*n).toInt())
-            orb(133,35,10,0xffd9ed,(255*n).toInt())
-            orb(137,31,9,mix(p[0],p[1],.27f),(255*n).toInt())
-        }
-        if(n<1){
-            val sx=(45+91*d).toInt();val sy=(34+32*d).toInt()
-            glow(sx,sy,29,0xffcc7d,((1-n)*116).toInt())
-            orb(sx,sy,10,0xffe5b3,((1-n)*255).toInt())
-        }
-        for(i in 0..4){
-            val x=((i*43+t*(1.1f+i*.2f)+drag+240)%240).toInt()-28
-            val y=19+i*9; val cc=mix(0xffe9ca,0x9a7cae,n)
-            rect(x,y+2,23,3,cc,(140-76*n).toInt())
-            rect(x+5,y,12,2,cc,(125-68*n).toInt())
-            rect(x+16,y+5,13,2,cc,(96-50*n).toInt())
-        }
-        for(x in 0..179){
-            val back=(88-14*sin(x*.045)-9*cos(x*.094)).toInt()
-            rect(x,back,1,224-back,p[2])
-            val front=(106-10*sin(x*.082+1)-7*cos(x*.051)).toInt()
-            rect(x,front,1,224-front,p[3])
-        }
-        for(x in 3..178 step 5){
-            val y=(106-10*sin(x*.082+1)-7*cos(x*.051)).toInt()
-            val k=4+(x*37)%10
-            diamond(x,y+4-k/2,k/3,k,mix(p[3],0x162738,.31f))
-        }
-        for((x,y,k) in grass) rect(x,y,1+k%2,1,mix(p[3],if(k==0)p[2] else 0x181a30,.28f))
-        diamond(90,167,82,42,mix(p[4],0x201628,.49f))
-        diamond(90,164,77,37,p[4])
-        diamond(90,164,64,29,mix(p[4],0xffbaaa,.08f))
-        for(y in 134..197 step 4) for(x in (11+y%4)..170 step 7)
-            if(abs(x-90)/76f+abs(y-164)/36f<.94f){
-                rect(x,y,4,1,mix(p[4],0xf9c1aa,.16f))
-                rect(x,y+2,5,1,mix(p[4],0x201a34,.24f))
+            glow(143,25,24,0xe6d7b4,(39*n).toInt())
+            // Paint only the lit part of the moon; its shadow reveals the actual sky.
+            for (my in 17..33) for (mx in 135..151) {
+                val litDisk=(mx-143)*(mx-143)+(my-25)*(my-25)<=64
+                val inShadow=(mx-147)*(mx-147)*64+(my-22)*(my-22)*49<=3136
+                if(litDisk&&!inShadow) {
+                    val tint=when {
+                        (my==22 && mx in 136..137) || (my==28 && mx in 137..139) -> 0xd1b88e
+                        my>=30 -> 0xffecc6
+                        else -> 0xf1dfb8
+                    }
+                    rect(mx,my,1,1,tint,(255*n).toInt())
+                }
             }
-        for(i in homes.indices){
-            val h=homes[i]
-            val brightness=if(light[i]==0)n else if(isLit(i))1f else 0f
-            if(brightness>0f) for(j in 6 downTo 1)
-                diamond(h.x+(h.x-90)/7,h.y+13,6+j*3,2+j*2,h.neon,(brightness*(40-j*5)).toInt())
-            if(d>.01f) diamond(h.x+19,h.y+5,24,4,0x251629,(105*d).toInt())
         }
+        if(n<.99f){
+            val sx=(137-92*d).toInt()
+            val sy=(31+9*d).toInt()
+            val sunColor=mix(0xffd49a,0xff927f,d)
+            glow(sx,sy,28,sunColor,((1-n)*112).toInt())
+            ellipse(sx,sy,9,9,mix(0xffe5b5,0xffb3a5,d),((1-n)*255).toInt())
+        }
+        drawCloudBank(t,d,n)
+        val skyStrength = skyPress.strength(tick)
+        if (skyStrength > 0f) {
+            val time = skyPress.ageSeconds(tick)
+            val sx = (137 - 92*d).toInt()
+            val sy = (31 + 9*d).toInt()
+            when (period) {
+                Period.MORNING -> solarSky.sunrise(world, sx, sy, skyStrength * (1f - n), time)
+                Period.AFTERNOON -> solarSky.eclipse(world, sx, sy, skyStrength * d, time)
+                Period.NIGHT -> starrySky.draw(world, skyStrength * n, time)
+            }
+        }
+        drawMountains(p,n,d)
+        drawGround(p,n)
+        drawTerrace(p,n)
+        drawForest(p,n)
+        drawPlaza(p,n)
+        drawRoads(p)
+        drawStairTreads(p,n)
+        drawPlazaReflections(n,t)
         for(i in listOf(2,0,1)) drawHouse(i,n,d)
-        for((x,y) in listOf(11 to 140,20 to 159,166 to 122,164 to 151,15 to 188,167 to 197,42 to 207,136 to 209)){
-            rect(x-1,y,3,6,mix(0x744e42,0x2a223e,n))
-            diamond(x,y-3,6,6,mix(0x366953,0x292549,n))
-            diamond(x-1,y-7,5,5,mix(0x6a966b,0x42365f,n))
-            rect(x-3,y-7,3,1,mix(0x9abc83,0x6f527c,n))
-        }
+        drawLamp(66,177,n)
+        drawLamp(114,177,n)
         drawFountain(n,t)
-        for((x,y,hue) in listOf(Triple(54,174,0xff82bb),Triple(126,179,0x85ecff))){
-            glow(x,y,22,hue,(74*n).toInt())
-            rect(x,y-12,1,13,mix(0x594451,0x302643,n))
-            rect(x-2,y-13,5,3,mix(0xa48d76,hue,n))
-            glow(x,y-11,13,hue,(90*n).toInt())
-        }
         for(i in homes.indices) drawWalker(i,t)
         while(trails.firstOrNull()?.let { t-it.start>1.5f }==true) trails.removeFirst()
         for(s in trails){
             val a=((1f-(t-s.start)/1.5f)*210).toInt()
-            rect(s.x-1,s.y,3,1,0xf8bfff,a)
-            rect(s.x,s.y-1,1,3,0xffefff,a)
+            rect(s.x-1,s.y,3,1,0xf2c8dc,a)
+            rect(s.x,s.y-1,1,3,0xffe5d7,a)
         }
         scale=min(width/180f,height/224f).coerceAtLeast(.01f)
         ox=(width-180*scale)/2f
         oy=(height-224*scale)/2f
+        val frameSky = when (period) {
+            Period.NIGHT -> mix(p[0], 0x081231, skyStrength * n)
+            Period.AFTERNOON -> mix(p[0], 0x392541, skyStrength * d * (90f / 255f))
+            Period.MORNING -> p[0]
+        }
         val frameEdge = 0x140f25
         canvas.drawColor(0xff140f25.toInt())
         if (oy > 0) {
             paint.color = Color.WHITE
             paint.shader = LinearGradient(0f, 0f, 0f, oy,
-                intArrayOf(0xff000000.toInt() or frameEdge, 0xff000000.toInt() or p[0]), null, Shader.TileMode.CLAMP)
-            canvas.drawRect(ox, 0f, ox+180*scale, oy, paint)
+                intArrayOf(0xff000000.toInt() or frameEdge, 0xff000000.toInt() or frameSky), null, Shader.TileMode.CLAMP)
+            canvas.drawRect(ox, 0f, ox+180*scale, oy+1f, paint)
             val bottom = oy+224*scale
             if (height > bottom) {
                 paint.shader = LinearGradient(0f, bottom, 0f, height.toFloat(),
                     intArrayOf(0xff000000.toInt() or p[3], 0xff000000.toInt() or frameEdge), null, Shader.TileMode.CLAMP)
-                canvas.drawRect(ox, bottom, ox+180*scale, height.toFloat(), paint)
+                canvas.drawRect(ox, bottom-1f, ox+180*scale, height.toFloat(), paint)
             }
             paint.shader = null
         }
@@ -254,93 +407,422 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         if(!paused&&isShown) postInvalidateDelayed(24L)
     }
 
+    private fun drawCloudBank(t:Float,d:Float,n:Float) {
+        val fill=mix(mix(0xe1e8e5,0xe6b6bf,d*.68f),0x294451,n*.78f)
+        val shade=mix(mix(0x9bafbf,0xb2768b,d*.72f),0x172f3a,n*.72f)
+        val highlight=mix(mix(0xf8f3e5,0xffd5c9,d*.48f),0x5d7882,n*.64f)
+        val far=listOf(Triple(2,20,1),Triple(86,34,1),Triple(148,16,1))
+        val near=listOf(Triple(32,52,2),Triple(112,60,1),Triple(169,43,2))
+        for((i,c) in far.withIndex()) {
+            val x=((c.first+t*(.42f+i*.06f)+220f+drag*.25f)%220f).toInt()-24
+            cloud(x,c.second,c.third,fill,shade,highlight,(142-30*n).toInt())
+        }
+        for((i,c) in near.withIndex()) {
+            val x=((c.first-t*(.28f+i*.05f)+220f+drag*.55f)%220f).toInt()-28
+            cloud(x,c.second,c.third,fill,shade,highlight,(103-24*n).toInt())
+        }
+    }
+
+    private fun drawMountains(p:IntArray,n:Float,d:Float) {
+        val far=mix(p[2],0x1a303b,n*.35f)
+        val near=mix(p[3],0x142a35,n*.32f)
+        polygon(far,255,0 to 115,0 to 99,20 to 80,36 to 97,57 to 74,77 to 94,99 to 79,119 to 102,145 to 82,164 to 100,180 to 88,180 to 124,0 to 124)
+        polygon(mix(far,0xf0c6a9,d*.24f),255,20 to 80,36 to 97,57 to 74,48 to 94)
+        polygon(mix(far,0x9aabc0,.28f),255,36 to 97,48 to 94,57 to 74,55 to 92)
+        polygon(mix(far,0xdcb5b0,d*.19f),255,57 to 74,77 to 94,99 to 79,89 to 99)
+        polygon(mix(far,0xa0b0bd,.24f),255,77 to 94,89 to 99,99 to 79,101 to 100)
+        polygon(mix(far,0x9aa0b4,.28f),255,119 to 102,145 to 82,164 to 100,153 to 102)
+        polygon(near,255,0 to 117,0 to 108,24 to 94,43 to 111,68 to 92,88 to 108,110 to 90,132 to 111,154 to 96,180 to 112,180 to 126,0 to 126)
+        polygon(mix(near,0xc3a3a5,d*.18f),255,24 to 94,43 to 111,68 to 92,56 to 110)
+        polygon(mix(near,0x516a7a,.32f),255,43 to 111,56 to 110,68 to 92,67 to 112)
+        polygon(mix(near,0x8d91aa,.27f),255,88 to 108,110 to 90,132 to 111,118 to 111)
+        polygon(mix(near,0x506879,.28f),255,110 to 90,118 to 111,132 to 111)
+        polygon(mix(near,0xb998a2,d*.16f),255,132 to 111,154 to 96,180 to 112,164 to 112)
+
+        val farVein=mix(far,0xd7c6af,.23f)
+        val nearVein=mix(near,0xcab9a6,.2f)
+        pathLine(listOf(26f to 88f,31f to 92f,34f to 99f,40f to 104f),farVein,1f)
+        pathLine(listOf(64f to 82f,70f to 88f,72f to 96f,79f to 100f),farVein,1f)
+        pathLine(listOf(139f to 93f,145f to 99f,151f to 103f),farVein,1f)
+        pathLine(listOf(31f to 101f,37f to 106f,39f to 112f),nearVein,1f)
+        pathLine(listOf(94f to 102f,101f to 108f,105f to 115f),nearVein,1f)
+        pathLine(listOf(145f to 105f,151f to 110f,157f to 114f),nearVein,1f)
+
+        val pine=mix(p[3],0x18323b,n*.22f)
+        for((x,height) in listOf(4 to 7,14 to 5,22 to 8,158 to 6,169 to 9,178 to 5)) {
+            val base=116
+            rect(x-1,base-height/3,2,height/3+2,mix(pine,0x514b49,.3f))
+            for(level in 0..2) {
+                val y=base-height+level*(height/3)
+                val width=2+level*2
+                polygon(mix(pine,0x6a8a78,.12f),255,(x-width) to (y+2),(x) to y,(x+width) to (y+2),(x+width-1) to (y+4),(x-width+1) to (y+4))
+            }
+        }
+    }
+
+    private fun drawGround(p:IntArray,n:Float) {
+        val grass=mix(p[5],0x283850,n*.2f)
+        polygon(p[4],255,0 to 111,14 to 114,28 to 110,47 to 116,68 to 112,88 to 117,110 to 111,133 to 116,154 to 111,180 to 115,180 to 224,0 to 224)
+        polygon(grass,255,0 to 121,18 to 124,34 to 119,52 to 124,70 to 121,91 to 125,114 to 120,135 to 124,157 to 120,180 to 123,180 to 143,0 to 140)
+        pathLine(listOf(0f to 111f,14f to 114f,28f to 110f,47f to 116f,68f to 112f,88f to 117f,110f to 111f,133f to 116f,154f to 111f,180f to 115f),mix(p[2],p[4],.5f),1f)
+        val patches=listOf(Triple(8,132,22),Triple(169,128,26),Triple(20,193,17),Triple(159,205,19),Triple(74,137,12),Triple(124,133,14))
+        for((x,y,w) in patches) rect(x,y,w,1,mix(grass,0xa0a16f,.16f),100)
+    }
+
+    private fun drawRoads(p:IntArray) {
+        val edge=mix(p[4],p[6],.42f)
+        val path=mix(p[4],p[6],.72f)
+        val center=listOf(90f to 126f,90f to 142f,90f to 153f)
+        val left=sideApproach(0)
+        val right=sideApproach(1)
+        val upperLeft=listOf(90f to 151f,76f to 152f,61f to 161f,49f to 176f)
+        val upperRight=upperLeft.map { (x,y) -> (180f-x) to y }
+        val lower=listOf(49f to 176f,46f to 197f,55f to 209f,72f to 215f,108f to 215f,125f to 209f,134f to 197f,131f to 176f)
+        for(points in listOf(center,left,right,upperLeft,upperRight,lower)) {
+            pathLine(points,edge,9f)
+            pathLine(points,path,5f)
+        }
+        for(x in listOf(53,58,122,127)) rect(x,207,2,1,mix(path,0xf0c6a6,.18f))
+    }
+
+    private fun drawTerrace(p:IntArray,n:Float) {
+        val stone=mix(p[6],0x413b59,n*.3f)
+        polygon(mix(0x211c31,stone,.35f),255,61 to 117,119 to 117,130 to 134,124 to 147,56 to 147,50 to 134)
+        polygon(stone,255,62 to 117,118 to 117,126 to 132,119 to 141,61 to 141,54 to 132)
+        rect(56,142,68,2,mix(stone,0x33283f,.4f))
+        for(y in 145..151 step 2) {
+            val inset=(y-143)*2
+            rect(84-inset,y,12+inset*2,1,mix(stone,0xe0c6a7,.12f))
+        }
+        rect(58,132,3,10,mix(stone,0xe2c9a7,.17f))
+        rect(119,132,3,10,mix(stone,0x312c43,.25f))
+    }
+
+    private fun drawStairTreads(p:IntArray,n:Float) {
+        val stone=mix(p[6],0x413b59,n*.3f)
+        for(y in 145..151 step 2) {
+            rect(78,y,5,1,mix(stone,0xe0c6a7,.2f))
+            rect(97,y,5,1,mix(stone,0x312c43,.3f))
+        }
+    }
+
+    private fun drawForest(p:IntArray,n:Float) {
+        val trunk=mix(0x624b49,0x293f47,n*.58f)
+        val low=mix(p[5],0x21484d,n*.35f)
+        val mid=mix(0x52785e,0x265554,n*.72f)
+        val high=mix(0x78966b,0x3e746b,n*.6f)
+        val trees=listOf(
+            Triple(7,145,1),Triple(19,125,0),Triple(13,177,0),Triple(24,202,0),
+            Triple(174,142,1),Triple(161,123,0),Triple(168,181,0),Triple(156,204,0)
+        )
+        for((x,y,size) in trees) {
+            val s=if(size==1)2 else 1
+            val trunkY=y+3*s
+            rect(x-2*s,trunkY,4*s,4*s,trunk)
+            rect(x-1*s,trunkY+3*s,3*s,5*s,trunk)
+            rect(x-2*s,trunkY+7*s,4*s,5*s,trunk)
+            rect(x-3*s,trunkY+5*s,2*s,5*s,mix(trunk,0x8a6351,.22f))
+            pathLine(listOf(x.toFloat() to (trunkY+4*s).toFloat(),(x-5*s).toFloat() to (y+1*s).toFloat()),trunk,2f)
+            pathLine(listOf(x.toFloat() to (trunkY+4*s).toFloat(),(x+6*s).toFloat() to (y+2*s).toFloat()),trunk,2f)
+            pathLine(listOf((x-1*s).toFloat() to (trunkY+12*s).toFloat(),(x-5*s).toFloat() to (trunkY+14*s).toFloat()),trunk,1.5f)
+            pathLine(listOf((x+1*s).toFloat() to (trunkY+12*s).toFloat(),(x+5*s).toFloat() to (trunkY+14*s).toFloat()),trunk,1.5f)
+            ellipse(x,y,8*s,5*s,low)
+            ellipse(x-4*s,y-4*s,6*s,6*s,mid)
+            ellipse(x+4*s,y-3*s,6*s,7*s,high)
+            ellipse(x,y-8*s,6*s,6*s,mix(mid,high,.45f))
+            ellipse(x-7*s,y-2*s,3*s,3*s,mix(mid,high,.35f))
+            ellipse(x+7*s,y-3*s,3*s,3*s,mix(high,0xa3a779,.2f))
+            rect(x-6*s,y-4*s,3*s,2*s,mix(high,0xa3a779,.22f),(95+35*n).toInt())
+            rect(x+2*s,y-10*s,3*s,2*s,mix(high,0xb3a67a,.18f),(85+30*n).toInt())
+            val leafGlow=mix(high,0xb7c997,(1f-n)*.44f)
+            val leafShadow=mix(mid,0x153e46,.42f)
+            for((dx,dy) in listOf(-7 to -6,-4 to -10,-1 to -12,2 to -10,5 to -7,7 to -5)) {
+                rect(x+dx*s,y+dy*s,2*s,s,leafGlow,178)
+                rect(x+(dx-1)*s,y+(dy+1)*s,s,s,leafGlow,123)
+            }
+            for((dx,dy) in listOf(-6 to 1,-2 to -2,1 to 2,4 to 0,7 to -2))
+                rect(x+dx*s,y+dy*s,2*s,s,leafShadow,165)
+            ellipse(x,y+5*s,8*s,2*s,0x47756d,(22*n).toInt())
+        }
+        for((x,y) in listOf(28 to 184,152 to 171,21 to 215,163 to 217)) {
+            ellipse(x,y,7,3,mix(low,0x9a876e,.22f))
+            ellipse(x-3,y-2,4,4,mid)
+            ellipse(x+2,y-3,4,4,high)
+        }
+    }
+
+    private fun drawPlaza(p:IntArray,n:Float) {
+        val base=mix(p[6],0x393850,n*.35f)
+        val rim=mix(base,0x5e5664,.45f)
+        polygon(mix(0x242033,base,.4f),255,51 to 151,129 to 151,139 to 163,139 to 190,128 to 204,52 to 204,41 to 190,41 to 163)
+        polygon(rim,255,51 to 151,129 to 151,137 to 164,137 to 189,127 to 201,53 to 201,43 to 189,43 to 164)
+        polygon(base,255,53 to 154,127 to 154,134 to 165,134 to 188,125 to 197,55 to 197,46 to 188,46 to 165)
+        rect(55,154,70,1,mix(rim,0xf1d3ae,.24f))
+        rect(54,198,72,1,mix(base,0x211f36,.28f))
+        for((x,y,w) in listOf(Triple(63,163,16),Triple(101,163,16),Triple(56,185,20),Triple(104,185,20),Triple(70,192,14),Triple(96,192,14))) {
+            rect(x,y,w,1,mix(base,0xf1d6b8,.12f))
+            rect(x+2,y+2,w-4,1,mix(base,0x282538,.17f))
+        }
+        for((x,y) in listOf(69 to 159,111 to 159,51 to 184,129 to 184,76 to 195,104 to 195))
+            rect(x,y,2,1,mix(base,0x332b40,.28f))
+    }
+
+    private fun drawPlazaReflections(n:Float,t:Float) {
+        if (n <= .01f) return
+        // Only reflect in the polished stones, underneath the objects that cast the light.
+        for (lamp in 0..1) {
+            val x=if (lamp==0) 66 else 114
+            val thin=mix(0xb7896e,0xffcd95,.5f)
+            val shimmer=.86f+.14f*sin(t*1.7f+lamp*1.3f)
+            ellipse(x,184,12,8,0xb4735f,(28*n).toInt())
+            ellipse(x,182,8,5,0xe6a56c,(28*n).toInt())
+            for (row in 0..5) {
+                val dx=if (row%2==0) -1 else 1
+                val w=10-row
+                val a=((71-8*row)*n*shimmer).toInt()
+                rect(x-w/2+dx,182+row*2,w,1,thin,a)
+            }
+        }
+        // The fountain has a cool spill distinct from the warmer lamps.
+        ellipse(90,189,22,5,0x79b7ca,(29*n).toInt())
+        rect(78,190,12,1,0x91b8c7,(39*n).toInt())
+        rect(93,192,9,1,0x9acce0,(34*n).toInt())
+    }
+
+    private fun drawLamp(x:Int,y:Int,n:Float) {
+        glow(x,y-11,13,0xffbd76,(76*n).toInt())
+        ellipse(x,y+2,7,3,0x242238)
+        rect(x-5,y,10,2,0x51485a)
+        rect(x-3,y-2,6,2,0x8c7869)
+        rect(x-1,y-15,2,14,0x44384a)
+        rect(x-4,y-15,8,2,0x554657)
+        rect(x-3,y-21,6,6,0x3e3548)
+        rect(x-2,y-20,4,4,mix(0x667091,0xffcd8e,n),(80+145*n).toInt())
+        rect(x-3,y-22,6,1,0x625060)
+        rect(x-2,y-24,4,2,0x74605e)
+        glow(x,y-18,8,0xffbd76,(110*n).toInt())
+        rect(x-4,y+5,8,1,0xcba981,(54*n).toInt())
+    }
+
     private fun drawHouse(i:Int,n:Float,d:Float) {
         val h=homes[i];val (x,y)=h
         val lit=if(light[i]==0)n else if(isLit(i))1f else 0f
-        val wall=mix(mix(0xe6c097,0xc48a83,d),0x50415f,n)
-        val roof=mix(h.roof,0x352448,n*.65f)
-        diamond(x+3,y+2,22,6,0x19192c,128)
-        rect(x-19,y-20,39,23,0x221b30)
-        rect(x-17,y-19,31,20,wall)
-        rect(x+14,y-19,4,20,mix(wall,0x241933,.45f))
-        rect(x-17,y-7,31,1,mix(wall,0x2f2036,.30f))
-        for(r in 0..13){
-            val half=6+r
-            rect(x-half,y-33+r,2*half+2,1,mix(roof,0x2a1735,r/30f))
-            if(r%3==0)rect(x-half+2,y-33+r,2*half-3,1,mix(roof,0xffdae0,.19f))
+        val wall=mix(mix(0xe5c5a0,0xc98e91,d),0x51475f,n)
+        val roof=mix(h.roof,0x333252,n*.62f)
+        val trim=mix(0x704b49,0x2b2c46,n*.5f)
+        ellipse(x+2,y+2,23,5,0x222033,150)
+        rect(x-19,y-23,38,23,trim)
+        rect(x-17,y-22,34,20,wall)
+        rect(x+12,y-21,5,19,mix(wall,0x312a43,.38f))
+        rect(x-17,y-7,34,2,mix(wall,0xf1d3b0,.19f))
+        rect(x-20,y-4,41,3,trim)
+        rect(x-19,y-1,38,1,mix(trim,0xc9a37f,.35f))
+
+        if(i==2) {
+            for(r in 0..9) {
+                val half=8+r*2
+                rect(x-half,y-43+r,half*2,1,mix(roof,0x231f38,r/14f))
+                if(r==2 || r==5 || r==8) {
+                    rect(x-half+3,y-42+r,5,1,mix(h.roof,0xffc594,.38f))
+                    rect(x+half-8,y-42+r,5,1,mix(h.roof,0xffc594,.38f))
+                }
+            }
+            rect(x-24,y-34,48,2,trim)
+            for(r in 0..6) {
+                val half=6+r*2
+                rect(x-half,y-49+r,half*2,1,mix(roof,0x28253f,r/10f))
+            }
+            rect(x-18,y-43,36,2,trim)
+            rect(x-2,y-52,4,4,mix(h.roof,0xe0b28a,.35f))
+        } else if(i==0) {
+            for(r in 0..15) {
+                val half=5+r
+                rect(x-half,y-39+r,half*2,1,mix(roof,0x241f36,r/22f))
+                if(r%4==1) {
+                    rect(x-half+3,y-38+r,5,1,mix(h.roof,0xffc98d,.28f))
+                    rect(x+half-8,y-38+r,5,1,mix(h.roof,0xffc98d,.28f))
+                }
+            }
+            rect(x-22,y-24,44,2,trim)
+            rect(x-2,y-40,4,2,mix(h.roof,0xf2c7a2,.32f))
+        } else {
+            val roofWidths=intArrayOf(7,10,14,18,21,22,22,21,20,19,19,20,21)
+            for(r in 0..12) {
+                val half=roofWidths[r]
+                rect(x-half,y-37+r,half*2,1,mix(roof,0x27243d,r/18f))
+                if(r%3==0) {
+                    rect(x-half+4,y-36+r,6,1,mix(h.roof,0xe4c3a5,.24f))
+                    rect(x+half-10,y-36+r,6,1,mix(h.roof,0xe4c3a5,.24f))
+                }
+            }
+            rect(x-23,y-24,46,2,trim)
+            rect(x-19,y-22,38,1,mix(h.roof,0xb4a1b7,.25f))
         }
-        rect(x-20,y-19,42,2,0x241b33)
-        rect(x-3,y-11,7,12,0x2c2136)
-        rect(x-1,y-9,4,9,mix(0x865445,0x45304a,n))
-        rect(x+2,y-4,1,1,0xf4a86b)
-        rect(x-5,y+1,11,2,mix(wall,0x333048,.5f))
-        for(wx in listOf(x-13,x+7)){
-            rect(wx-1,y-14,7,8,0x2b2137)
-            rect(wx,y-13,5,6,mix(0x596778,0xffdfae,lit))
-            rect(wx+2,y-13,1,6,mix(0x343545,0xaf674e,lit))
-            rect(wx,y-11,5,1,mix(0x343545,0xaf674e,lit))
-            glow(wx+2,y-10,9,0xffab73,(89*lit).toInt())
+        if(i==2) {
+            rect(x-11,y-33,22,10,wall)
+            rect(x-11,y-33,22,1,trim)
+            rect(x-3,y-31,6,6,0x282537)
+            rect(x-2,y-30,4,4,mix(0x68758b,0xffd49a,lit))
+            glow(x,y-28,8,0xffbd76,(49*lit).toInt())
+        }
+        rect(x-16,y-20,32,1,mix(wall,0xf1d2a9,.32f))
+        for(wx in listOf(x-13,x+7)) {
+            rect(wx-1,y-17,8,9,0x282537)
+            rect(wx,y-16,6,7,mix(0x66758a,0xffd49a,lit))
+            rect(wx+2,y-16,1,7,mix(0x393647,0x8a6054,lit))
+            rect(wx,y-13,6,1,mix(0x393647,0x8a6054,lit))
+            rect(wx-2,y-18,10,1,trim)
+            glow(wx+3,y-12,9,0xffbd76,(77*lit).toInt())
+        }
+        rect(x-4,y-13,9,14,0x30273a)
+        rect(x-3,y-12,7,13,0x775044)
+        rect(x-2,y-11,4,11,mix(0x95664e,0x473d56,n*.72f))
+        rect(x-1,y-10,1,8,mix(0xc68a61,0x7d6471,n*.55f))
+        rect(x+2,y-6,1,1,0xffd08a)
+        rect(x-6,y+1,12,1,mix(wall,0x302d46,.42f))
+        for(bx in listOf(x-19,x+14)) {
+            rect(bx,y-2,5,2,0x514b55)
+            rect(bx+1,y-4,3,2,mix(0x52785b,0x38445b,n*.45f))
+            rect(bx,y-5,2,2,mix(0x789568,0x5a5878,n*.42f))
+            rect(bx+3,y-6,2,2,mix(0x68855f,0x444767,n*.42f))
         }
         val a=(245*lit).toInt()
-        rect(x-14,y-19,28,1,h.neon,a)
-        rect(x-12,y-18,25,1,h.neon,a/3)
-        glow(x,y-18,22,h.neon,(117*lit).toInt())
+        rect(x-11,y-26,22,1,h.neon,a)
+        rect(x-8,y-25,16,1,h.neon,a/3)
+        glow(x,y-26,15,h.neon,(73*lit).toInt())
     }
 
     private fun drawFountain(n:Float,t:Float){
-        glow(90,171,31,0x61e9ff,(75*n).toInt())
-        diamond(90,174,27,10,0x211830,165)
-        diamond(90,170,25,10,mix(0xc9afa6,0x71516f,n))
-        diamond(90,169,22,8,mix(0x548e9d,0x283361,n))
-        for(j in 0..10){
-            val y=163+j
-            val w=(9-abs(y-169)).coerceAtLeast(1)
-            val shift=(sin(t*2.1f+j*.9f)*3).toInt()
-            rect(90-w+shift,y,w*2,1,mix(0xb4e1dc,if(j%2==0)0xff74c7 else 0x72f1ff,n),(108+63*sin(t*2+j)).toInt())
+        glow(90,177,25,0x77c9d1,(53*n).toInt())
+        ellipse(90,184,19,6,0x393247)
+        rect(76,181,28,4,0x776b70)
+        rect(79,180,22,2,0xc0a991)
+        ellipse(90,177,17,7,0x5a5362)
+        ellipse(90,175,14,5,mix(0x8caaac,0x596a91,n*.55f))
+        rect(83,174,14,1,mix(0xc8d7c5,0x92b7c8,n*.5f),(105+35*sin(t*.75f)).toInt())
+        rect(86,176,8,1,mix(0xe1d6bd,0x9ac4d1,n*.65f),(100+38*sin(t*.75f+1)).toInt())
+        // Perspective compresses the ripple bands; the stone rim stays outside the water.
+        for (row in 0..4) {
+            val y=173+row
+            val wave=.5f+.5f*sin(t*1.55f-row*.9f)
+            val x=79+row*3+(wave*3).toInt()
+            val tint=mix(0xcfe3d9,0xa7d9e3,n*.8f)
+            rect(x,y,3+(4*wave).toInt(),1,tint,(35+65*wave+26*n).toInt())
         }
-        rect(88,158,5,10,mix(0xc4b1b0,0x78648a,n))
-        diamond(90,158,7,3,mix(0xd3c5c0,0x8194ab,n))
-        for(j in 0..8){
-            val f=(t*.84f+j/9f)%1f
-            val x=(90+sin(j*12.4f)*f*11).toInt()
-            val y=(158-36*f+47*f*f).toInt()
-            rect(x,y,1,2,mix(0xf1f1d4,0xb5f8ff,n),195)
+        if(n>.01f) {
+            rect(79,175,5,1,0xe5ac80,(68*n).toInt())
+            rect(96,176,5,1,0xf1c495,(65*n).toInt())
+            rect(85,178,8,1,0x9cd6e0,((58+36*sin(t*1.3f))*n).toInt())
+        }
+        rect(88,161,4,14,0x716a70)
+        rect(86,160,8,2,0x9e8d83)
+        rect(84,158,12,2,0x81787a)
+        rect(87,156,6,2,0xaca092)
+        for(j in 0..5) {
+            val x=87+((j*5+t*.45f).toInt()%7)
+            val y=166+(j%3)*3
+            rect(x,y,2,1,mix(0xc1dbd0,0x8cc9d3,n*.45f),(90+j*8).coerceAtMost(145))
+        }
+        if(n>.2f) {
+            rect(89,170,2,1,0x89d7dd,(n*175).toInt())
+            rect(94,179,2,1,0x89d7dd,(n*135).toInt())
         }
     }
 
+    private fun sideApproach(side:Int):List<Pair<Float,Float>> =
+        if(side==0) listOf(32f to 159f,42f to 162f,49f to 176f)
+        else listOf(148f to 159f,138f to 162f,131f to 176f)
+
+    private fun routePoints(from:Int,to:Int):List<Pair<Float,Float>> {
+        val start=homes[from].let { it.x.toFloat() to (it.y+1f) }
+        val end=homes[to].let { it.x.toFloat() to (it.y+1f) }
+        if(from==2 || to==2) {
+            val side=if(from==2)to else from
+            val via=if(side==0) listOf(90f to 151f,76f to 152f,61f to 161f,49f to 176f)
+                else listOf(90f to 151f,104f to 152f,119f to 161f,131f to 176f)
+            return if(from==2) listOf(start)+via.dropLast(1)+sideApproach(side).asReversed() else sideApproach(side)+via.asReversed().drop(1)+listOf(end)
+        }
+        val bypass=listOf(49f to 176f,46f to 197f,55f to 209f,72f to 215f,108f to 215f,125f to 209f,134f to 197f,131f to 176f)
+        return sideApproach(from)+(if(from==0)bypass else bypass.asReversed()).drop(1).dropLast(1)+sideApproach(to).asReversed()
+    }
+
+    private fun samplePath(points:List<Pair<Float,Float>>,fraction:Float):Pair<Float,Float> {
+        val lengths=FloatArray(points.size-1)
+        var total=0f
+        for(i in lengths.indices) {
+            val dx=points[i+1].first-points[i].first
+            val dy=points[i+1].second-points[i].second
+            lengths[i]=sqrt(dx*dx+dy*dy)
+            total+=lengths[i]
+        }
+        var remaining=total*fraction.coerceIn(0f,1f)
+        for(i in lengths.indices) {
+            if(remaining<=lengths[i] || i==lengths.lastIndex) {
+                val f=if(lengths[i]==0f)0f else remaining/lengths[i]
+                return (points[i].first+(points[i+1].first-points[i].first)*f) to
+                    (points[i].second+(points[i+1].second-points[i].second)*f)
+            }
+            remaining-=lengths[i]
+        }
+        return points.last()
+    }
+
+    private fun pathFacesRight(points:List<Pair<Float,Float>>,fraction:Float):Boolean {
+        val lengths=FloatArray(points.size-1)
+        var total=0f
+        for(i in lengths.indices) {
+            val dx=points[i+1].first-points[i].first
+            val dy=points[i+1].second-points[i].second
+            lengths[i]=sqrt(dx*dx+dy*dy)
+            total+=lengths[i]
+        }
+        var remaining=total*fraction.coerceIn(0f,1f)
+        for(i in lengths.indices) {
+            if(remaining<=lengths[i] || i==lengths.lastIndex)
+                return points[i+1].first>=points[i].first
+            remaining-=lengths[i]
+        }
+        return true
+    }
+
     private fun drawWalker(i:Int,t:Float){
-        val h=homes[i];val dst=homes[(i+1)%3]
+        val h=homes[i]
         val trip=trips[i]
-        val f:Float;val x2:Int;val y2:Int
-        var startX=h.x; var startY=h.y+3
-        if(trip!=null){
-            f=if(paused)1f else ((t-trip.start)/3.5f).coerceIn(0f,1f)
+        val f:Float
+        val path:List<Pair<Float,Float>>
+        var moving=false
+        if(trip!=null) {
+            f=((t-trip.start)/3.5f).coerceIn(0f,1f)
             if(trip.visit&&f>=1f)return
-            x2=if(trip.visit)dst.x else h.x+12
-            y2=if(trip.visit)dst.y+3 else h.y+15
+            path=if(trip.visit) routePoints(i,(i+1)%3)
+                else listOf(h.x.toFloat() to (h.y+1f),h.x.toFloat() to (h.y+7f),(h.x+12f) to (h.y+12f))
+            moving=f<1f
         }else{
             val phase=(t+i*5f)%22
             val onset=if(period==Period.NIGHT)5f else 2f
             if(phase<onset||phase>=onset+9f)return
             f=(phase-onset)/9f
-            if(period==Period.NIGHT) { startX=dst.x; startY=dst.y+3; x2=h.x; y2=h.y+3 }
-            else { x2=dst.x; y2=dst.y+3 }
+            path=if(period==Period.NIGHT) routePoints((i+1)%3,i) else routePoints(i,(i+1)%3)
+            moving=true
         }
-        val k=ease(f)
-        val x=(startX+(x2-startX)*k).roundToInt()
-        val y=(startY+(y2-startY)*k+sin(k*PI).toFloat()*19).roundToInt()
-        val b=if(!paused && f<1f && (t*7).toInt()%2==1)1 else 0
-        val c=intArrayOf(0xf39361,0xf7dce8,0x9c9cd3)[i]
-        val shadow=0x2d233b
-        diamond(x,y+1,5,2,shadow,140)
-        rect(x-4,y-7-b,8,7,shadow)
-        rect(x-3,y-7-b,6,6,c)
-        rect(x-3,y-9-b,2,if(i==1)5 else 3,c)
-        rect(x+1,y-9-b,2,if(i==1)5 else 3,c)
-        rect(x-2,y-5-b,1,1,shadow);rect(x+1,y-5-b,1,1,shadow)
-        rect(x-1,y-3-b,2,1,0xffeddf)
-        rect(x-3,y-1-b,2,1,c);rect(x+1,y-1+b,2,1,c)
-        if(i!=1)rect(x-6,y-4-b,3,2,c)
-        if(i==0)rect(x-6,y-4-b,1,1,0xffe4cb)
+        val (px,py)=samplePath(path,ease(f))
+        val x=px.roundToInt()
+        val y=py.roundToInt()
+        val facingRight=pathFacesRight(path,ease(f))
+        val pose=if(moving) ((t*7f).toInt() and 3) else 0
+        ellipse(x,y+1,5,2,0x29263a,150)
+        paint.color=Color.WHITE
+        if(!facingRight) {
+            world.save()
+            world.scale(-1f,1f,x.toFloat(),0f)
+        }
+        val sprite = sprites[i]
+        // One source pose: keep the feet on the path and add a small squash when moving.
+        val baseHeight = 25
+        val spriteWidth = (baseHeight * sprite.width.toFloat() / sprite.height).roundToInt()
+        val spriteHeight = if (moving && (pose == 1 || pose == 3)) baseHeight - 1 else baseHeight
+        val left = x - spriteWidth / 2
+        world.drawBitmap(sprite, null, Rect(left, y - spriteHeight, left + spriteWidth, y), paint)
+        if(!facingRight)world.restore()
     }
 }

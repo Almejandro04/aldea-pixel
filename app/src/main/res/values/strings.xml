@@ -6,18 +6,18 @@
     <string name="afternoon">Tarde</string>
     <string name="night">Noche</string>
     <string name="choose_house">Elige una casa</string>
-    <string name="hint">Desliza por el cielo o mantén pulsada una casa.</string>
+    <string name="hint">Mantén pulsado el cielo para descubrir su efecto.</string>
     <string name="animal_out">Sacar al animal</string>
     <string name="animal_visit">Mandar de visita</string>
     <string name="light_on">Encender luz</string>
     <string name="light_off">Apagar luz</string>
     <string name="help">Cómo explorar</string>
-    <string name="help_body">Cambia la luz del pueblo desde Hora del día. Desliza por el cielo para mover las nubes o dibujar una estela nocturna. Mantén pulsada una casa para controlar su luz o a su vecino. También puedes acceder desde Casas.</string>
+    <string name="help_body">Cambia la luz del pueblo desde Hora del día. Mantén pulsado el cielo para activar un efecto distinto en cada horario. Al soltar, se desvanece en medio segundo. Desliza para mover las nubes o dibujar una estela nocturna. Mantén pulsada una casa para controlar su luz o a su vecino. También puedes acceder desde Casas.</string>
     <string name="pause_motion">Pausar animación</string>
     <string name="resume_motion">Reanudar animación</string>
     <string-array name="house_names">
         <item>Casa del zorro</item>
         <item>Casa del conejo</item>
-        <item>Casa del gato</item>
+        <item>Casa del león</item>
     </string-array>
 </resources>

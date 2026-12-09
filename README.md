@@ -10,6 +10,10 @@ Tarea 05 de Aplicaciones Móviles. App nativa Kotlin basada en Menu2, el proyect
 
 Desliza sobre el cielo para empujar las nubes; de noche quedará una estela breve. El paisaje se dibuja en capas 2D sin red ni imágenes externas. El brillo nocturno usa luces locales y reflejos estilizados, no ray tracing.
 
+## Gesto del cielo (evaluación)
+
+Elige **Mañana**, **Tarde** o **Noche** y mantén presionado en el cielo, fuera del pueblo. Observa los rayos solares, los eclipses con la luna ascendente o las espirales estrelladas, respectivamente. Al soltar, el efecto se desvanece en medio segundo. El arrastre de nubes y su estela siguen disponibles; los tres menús no cambian.
+
 ## Abrir e instalar
 
 1. Abre la carpeta en Android Studio y sincroniza. El proyecto conserva las versiones de Gradle/AGP y el SDK 37 de Menu2; requiere Android Studio compatible y JDK 21 para el daemon.
