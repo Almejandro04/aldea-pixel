@@ -5,16 +5,16 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Estrella y luna creciente dentro de la zona segura (r <= 33) -->
+    <!-- Estrella y luna creciente (píxeles de 2 dp) dentro de la zona segura (r <= 33) -->
     <path
         android:fillColor="#C5D5ED"
         android:pathData="M38,30h4v4h-4z" />
     <path
         android:fillColor="#FFF2CE"
-        android:pathData="M62,26h8v4h-8z M66,30h8v4h-8z M62,34h8v4h-8z" />
+        android:pathData="M62,26h4v2h-4z M60,28h4v2h-4z M58,30h4v4h-4z M58,34h6v2h-6z M60,36h10v2h-10z M62,38h6v2h-6z" />
     <path
         android:fillColor="#F5DBB4"
-        android:pathData="M62,26h4v4h-4z M62,34h4v4h-4z" />
+        android:pathData="M64,26h2v2h-2z M62,28h2v2h-2z M60,30h2v4h-2z M62,34h2v2h-2z M68,36h2v2h-2z M66,38h2v2h-2z" />
 
     <!-- Chimenea -->
     <path
