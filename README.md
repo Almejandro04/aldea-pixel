@@ -20,6 +20,10 @@ La cordillera, el bosque, los reflejos y los cielos se dibujan en capas de pixel
 
 Comprueba el dibujo y el movimiento en los tres horarios, tanto en vertical como en horizontal. Prueba un toque justo encima y otro sobre una montaña: solo el cielo responde. Desde el menú de opciones, **Pausar** debe congelar también el movimiento ambiental.
 
+## Icono
+
+Icono adaptativo en pixel art (casita con ventana encendida, luna creciente y cordillera nocturna) con capa monocromática en `app/src/main/res/drawable/ic_launcher_*.xml` y `app/src/main/res/mipmap-anydpi/`.
+
 ## Abrir e instalar
 
 1. Abre la carpeta en Android Studio y sincroniza. El proyecto conserva las versiones de Gradle/AGP y el SDK 37 de Menu2; requiere Android Studio compatible y JDK 21 para el daemon.
