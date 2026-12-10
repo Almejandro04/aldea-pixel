@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- Silueta monocromática (Android 13+) con ventana y puerta recortadas -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M38,30h4v4h-4z M62,26h4v2h-2v2h-2v4h2v2h6v2h-2v2h-6v-2h-2v-2h-2v-6h2v-2h2z" />
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:fillType="evenOdd"
+        android:pathData="M38,38h4v8h4v-4h4v-4h8v4h4v4h4v4h4v4h4v4h-4v20h-32v-20h-4v-4h4z M42,62h8v8h-8z M58,66h8v12h-8z" />
+</vector>

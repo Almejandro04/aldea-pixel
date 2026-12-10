@@ -43,6 +43,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
     private var buildingLights = -1
     private val atmosphere = VillageAtmosphere()
     private val lighting = VillageLighting()
+    private val details = VillageDetails()
     private val boardBounds = RectF()
     private var sideFrame: Shader? = null
     private var sideFrameColor = -1
@@ -413,11 +414,15 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
         }
         atmosphere.mountains(world,t,d,n)
         drawTerrainLayer(p,n,d)
+        details.meadowAnimated(world,t,d,n)
         drawPlazaReflections(n,t)
         lighting.ground(world,t,n,d)
         drawBuildingLayer(n,d,t)
+        details.lampFlicker(world,t,d,n)
         drawFountain(n,d,t)
+        details.fountainWater(world,t,d,n)
         for(i in homes.indices) drawWalker(i,t)
+        details.butterflies(world,t,d,n)
         atmosphere.motes(world,t,d,n)
         while(trails.firstOrNull()?.let { t-it.start>1.5f }==true) trails.removeFirst()
         for(s in trails){
@@ -561,6 +566,7 @@ class VillageView(context: Context, attrs: AttributeSet?) : View(context, attrs)
                 drawPlaza(p,n)
                 drawRoads(p)
                 drawStairTreads(p,n)
+                details.meadowStatic(layer,d,n)
             } finally { layer=world }
         }
         world.drawBitmap(terrain,0f,0f,layerPaint)

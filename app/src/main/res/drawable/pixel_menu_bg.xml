@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Borde escalonado exterior (esquinas recortadas de 2dp) -->
+    <item android:left="2dp" android:right="2dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#0B0816" />
+        </shape>
+    </item>
+    <item android:top="2dp" android:bottom="2dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#0B0816" />
+        </shape>
+    </item>
+    <!-- Marco pixelado iluminado -->
+    <item android:left="4dp" android:right="4dp" android:top="2dp" android:bottom="2dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#7E67A3" />
+        </shape>
+    </item>
+    <item android:left="2dp" android:right="2dp" android:top="4dp" android:bottom="4dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#7E67A3" />
+        </shape>
+    </item>
+    <!-- Relleno interior oscuro -->
+    <item android:left="4dp" android:right="4dp" android:top="4dp" android:bottom="4dp">
+        <shape android:shape="rectangle">
+            <solid android:color="#1D162F" />
+            <padding
+                android:left="6dp"
+                android:top="6dp"
+                android:right="6dp"
+                android:bottom="6dp" />
+        </shape>
+    </item>
+</layer-list>

@@ -1,6 +1,6 @@
 package com.example.menu2
 
-import android.content.res.ColorStateList
+import android.graphics.drawable.LayerDrawable
 import android.os.Bundle
 import android.view.ContextMenu
 import android.view.KeyEvent
@@ -19,6 +19,7 @@ import androidx.core.view.WindowInsetsCompat
 
 class MainActivity : AppCompatActivity() {
     private lateinit var scene: VillageView
+    private lateinit var titleBadge: TitleBadgeView
     private lateinit var timeButton: View
     private lateinit var phase: TextView
     private var selectedHouse = 0
@@ -38,7 +39,9 @@ class MainActivity : AppCompatActivity() {
             insets
         }
         setSupportActionBar(findViewById<Toolbar>(R.id.toolbar))
+        supportActionBar?.setDisplayShowTitleEnabled(false)
         scene = findViewById(R.id.village)
+        titleBadge = findViewById(R.id.title_badge)
         timeButton = findViewById(R.id.time_button)
         phase = findViewById(R.id.phase)
         ViewCompat.addAccessibilityAction(scene, getString(R.string.sky_preview_action)) { _, _ ->
@@ -58,15 +61,23 @@ class MainActivity : AppCompatActivity() {
             val accent = phaseAccent[period.ordinal]
             phase.setText(period.label)
             phase.setTextColor(accent)
-            timeButton.backgroundTintList = ColorStateList.valueOf(accent)
+            titleBadge.period = period
+            (timeButton.background?.mutate() as? LayerDrawable)
+                ?.findDrawableByLayerId(R.id.pixel_btn_fill)
+                ?.setTint(accent)
         }
         timeButton.setOnClickListener { openClock(it) }
         findViewById<View>(R.id.house_button).setOnClickListener {
             AlertDialog.Builder(this).setTitle(R.string.choose_house)
-                .setItems(R.array.house_names) { _, which -> selectedHouse = which; scene.showContextMenu() }
+                .setItems(R.array.house_names) { dialog, which ->
+                    selectedHouse = which
+                    dialog.dismiss()
+                    scene.post { scene.showContextMenu() }
+                }
                 .show()
         }
         scene.restoreState(savedInstanceState)
+        titleBadge.paused = scene.paused
     }
 
     private fun requestSkyPreview(): Boolean {
@@ -121,6 +132,7 @@ class MainActivity : AppCompatActivity() {
         }
         R.id.menu_motion -> {
             scene.paused = !scene.paused
+            titleBadge.paused = scene.paused
             item.setTitle(if (scene.paused) R.string.resume_motion else R.string.pause_motion)
             true
         }
