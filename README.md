@@ -16,7 +16,8 @@ Elige **Mañana**, **Tarde** o **Noche** y mantén presionado en el cielo, fuera
 
 ## Dirección visual
 
-La cordillera, el bosque, los reflejos y los cielos se dibujan en capas de pixel art nativas. La mañana tiene luz marfil y aves; la tarde, bruma coral y reflejos cálidos; la noche, tonos índigo, humo suave y luciérnagas. Las referencias guiaron la luz y la composición; no se copiaron fondos de las imágenes.
+La cordillera, el bosque, los reflejos y los cielos se dibujan en capas de pixel art nativas. La mañana tiene luz marfil, aves y mariposas; la tarde, bruma coral y faroles parpadeantes; la noche, tonos índigo, humo suave, faroles y luciérnagas. La plaza suma una fuente con chorro, gotas y ondas animadas, y la pradera inferior añade piedras de sendero, flores y hierba que se mece; todo se congela con **Pausar**.
+La barra superior (con emblema solar/lunar animado), los botones, los tres menús del sistema y los diálogos usan marcos pixelados XML y la fuente Pixelify Sans. Las referencias guiaron la luz y la composición; no se copiaron fondos de las imágenes.
 
 Comprueba el dibujo y el movimiento en los tres horarios, tanto en vertical como en horizontal. Prueba un toque justo encima y otro sobre una montaña: solo el cielo responde. Desde el menú de opciones, **Pausar** debe congelar también el movimiento ambiental.
 
@@ -30,4 +31,4 @@ Icono adaptativo en pixel art (casita con ventana encendida, luna creciente y co
 2. Selecciona un emulador o conecta un teléfono Android 8.0+ con depuración USB. Pulsa Run; para un APK de prueba, ejecuta ./gradlew :app:assembleDebug (Windows: gradlew.bat :app:assembleDebug).
 3. Prueba los tres menús, el gesto del cielo y la pausa de animación.
 
-Inspiración visual: [Crow / Awwwards](https://www.awwwards.com/sites/crow), sin reutilizar sus imágenes.
+Inspiración visual: [Crow / Awwwards](https://www.awwwards.com/sites/crow), sin reutilizar sus imágenes. Tipografía: Pixelify Sans (SIL OFL 1.1).
